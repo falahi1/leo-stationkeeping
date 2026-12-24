@@ -6,8 +6,8 @@ Integrates the equations of motion in ECI using scipy RK45.
 Forces modelled:
   1. Two-body gravity          — dominant force
   2. J2 oblateness perturbation — Earth's equatorial bulge; drives RAAN precession
-  3. Atmospheric drag           — piecewise exponential atmosphere (USSA76, mean
-                                  solar activity); main LEO decay driver
+  3. Atmospheric drag           — piecewise exponential atmosphere (Vallado
+                                  table); main LEO decay driver
 
 Usage
 -----
@@ -50,27 +50,26 @@ OMEGA_E = 7.2921150e-5      # rad/s  Earth sidereal rotation rate
 
 
 # ---------------------------------------------------------------------------
-# Atmosphere model  — piecewise exponential, USSA76, mean solar activity
+# Atmosphere model  — piecewise exponential, taken as mean solar activity
+# Source: Vallado, Fundamentals of Astrodynamics and Applications, 4th ed.
 # Columns: base altitude (km), density at base (kg/m³), scale height (km)
 # ---------------------------------------------------------------------------
 _ATM = np.array([
-    [200, 2.789e-10, 26.3],
-    [250, 7.248e-11, 25.5],
-    [300, 2.418e-11, 26.3],
-    [350, 9.158e-12, 27.6],
-    [400, 3.725e-12, 29.1],
-    [450, 1.585e-12, 30.8],
-    [500, 6.967e-13, 33.2],
-    [550, 1.454e-13, 38.8],
-    [600, 3.614e-14, 46.2],
-    [650, 6.967e-15, 53.3],
-    [700, 1.454e-15, 53.3],
+    [200, 2.789e-10, 37.105],
+    [250, 7.248e-11, 45.546],
+    [300, 2.418e-11, 53.628],
+    [350, 9.518e-12, 53.298],
+    [400, 3.725e-12, 58.515],
+    [450, 1.585e-12, 60.828],
+    [500, 6.967e-13, 63.822],
+    [600, 1.454e-13, 71.835],
+    [700, 3.614e-14, 88.667],
 ], dtype=float)
 
 
 def _f107_scale(alt_km: float, f107: float, f107_ref: float = 150.0) -> float:
     """
-    Scale USSA76 density for actual F10.7 vs reference (150 SFU, mean solar).
+    Scale table density for actual F10.7 vs reference (150 SFU, mean solar).
     Uses empirical exponential sensitivity:  scale = exp(β × ΔF10.7)
     β increases with altitude (more sensitive at higher altitudes).
     Based on standard atmospheric model solar-activity sensitivity data.
@@ -95,8 +94,8 @@ def _f107_scale(alt_km: float, f107: float, f107_ref: float = 150.0) -> float:
 def atm_density(alt_m: float, f107: float = 150.0) -> float:
     """
     Atmospheric density (kg/m³) at altitude alt_m (metres).
-    Piecewise exponential (USSA76) scaled to actual F10.7 solar flux.
-    f107=150 → nominal USSA76 (mean solar activity).
+    Piecewise exponential (Vallado table) scaled to actual F10.7 solar flux.
+    f107=150 → nominal table density (mean solar activity).
     """
     alt_km = alt_m / 1e3
     idx = int(np.searchsorted(_ATM[:, 0], alt_km, side="right")) - 1
@@ -104,6 +103,16 @@ def atm_density(alt_m: float, f107: float = 150.0) -> float:
     h0, rho0, H = _ATM[idx]
     rho = rho0 * math.exp(-(alt_km - h0) / H)
     return rho * _f107_scale(alt_km, f107)
+
+
+def bstar_to_CdAm(bstar: float) -> float:
+    """
+    Cd*A/m (m²/kg) implied by a TLE B* term (1/Earth radii).
+    B* = (1/2)(Cd*A/m) * rho0, so Cd*A/m = 2 B* / rho0.
+    """
+    rho0_per_km = 2.461e-5    # kg/m² per km  (SGP4 reference density)
+    Re_km       = 6378.135    # km  (WGS72 radius used by SGP4)
+    return 2.0 * abs(bstar) / (rho0_per_km * Re_km)
 
 
 # ---------------------------------------------------------------------------
@@ -360,14 +369,8 @@ def comparison_figure(
     ax2.grid(True, linestyle="--", alpha=0.35)
 
     # Derive Cd·A/m implied by the TLE's B* term for comparison
-    # SGP4 definition: B* = (1/2)(Cd·A/m) × ρ₀  where ρ₀ = 2.461×10⁻⁵ kg/m² per Earth radius
-    # Cd·A/m = B* × 2 / ρ₀   (B* in 1/Re, 1 Re = 6378.137 km)
     sat_check   = Satrec.twoline2rv(line1, line2)
-    rho0_per_Re = 2.461e-5     # kg/m²/Earth-radius  (SGP4 reference)
-    Re_km       = 6378.137     # km
-    bstar       = sat_check.bstar                   # 1/Re units
-    bstar_si    = bstar / Re_km                     # 1/km → but B* is 1/Earth-radius
-    CdAm_bstar  = abs(bstar) * 2.0 / rho0_per_Re   # m²/kg  (approximate)
+    CdAm_bstar  = bstar_to_CdAm(sat_check.bstar)   # m²/kg  (approximate)
 
     match_pct = max(0.0, 100.0 - abs(rate_sgp4 - rate_num) / rate_sgp4 * 100)
     ax2.text(
@@ -378,7 +381,7 @@ def comparison_figure(
         f"Decay-rate agreement: {match_pct:.0f}%\n"
         f"F10.7 = {f107:.0f} SFU  [{solar_label}  ·  ref 150 SFU]\n"
         f"Initial state: SGP4 at TLE epoch  ·  Frame: TEME\n"
-        f"Atmosphere: USSA76 × F10.7 scaling (empirical β per altitude band)\n"
+        f"Atmosphere: Vallado exponential × F10.7 scaling (empirical β per altitude band)\n"
         f"Integrator: RK45  rtol=1e-6  atol=1e-7  max_step=60 s",
         transform=ax2.transAxes,
         fontsize=7.5, verticalalignment="bottom",
