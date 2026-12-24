@@ -14,7 +14,7 @@
 | **1a** | Fetch a live TLE from Space-Track, propagate with SGP4, plot 7-day altitude decay (perigee/apogee oscillation + orbit-averaged trend) |
 | **1b** | Plot the 24-hour ground track on a world map; interactive 3D globe with time slider |
 | **2** | Deadband stationkeeping simulation — detect altitude violations, fire Hohmann raises, compute ΔV/year and propellant budget |
-| **Propagator** | Custom RK45 integrator (two-body + J2 + USSA76 drag) compared against SGP4 side-by-side |
+| **Propagator** | Custom RK45 integrator (two-body + J2 + exponential-atmosphere drag) compared against SGP4 side-by-side |
 
 The Streamlit app supports four satellite families live: **Satellogic ÑuSat**, **Planet Labs Dove**, **Spire LEMUR**, and the **ISS** — select any individual satellite from the fetched TLE catalogue and run all analyses on it.
 
@@ -51,9 +51,9 @@ The Streamlit app supports four satellite families live: **Satellogic ÑuSat**, 
 | Propagator | Decay rate | Force model |
 |---|---|---|
 | SGP4 (operational) | 0.143 km/day | Calibrated B* from tracking data |
-| Custom RK45 | 0.103 km/day | Two-body + J2 + USSA76 drag (A/m = 0.010 m²/kg) |
+| Custom RK45 | 0.198 km/day | Two-body + J2 + exponential-atmosphere drag (Cd = 2.2, A/m = 0.010 m²/kg, F10.7 = 150) |
 
-The 30% gap reflects that SGP4's B* is fitted to actual observed tracking, while the RK45 uses an assumed area-to-mass ratio and a mean-solar-activity atmosphere.
+The RK45 rate is 38% higher. SGP4's B* is fitted to actual observed tracking, while the RK45 uses an assumed area-to-mass ratio and a mean-solar-activity atmosphere. An A/m of about 0.007 m²/kg would match the SGP4 rate at the same Cd and F10.7.
 
 ---
 
@@ -109,7 +109,7 @@ Target altitude defaults to the satellite's current altitude from the TLE. All p
 ### Custom numerical propagator (`src/propagator.py`)
 - State vector: `[x, y, z, vx, vy, vz]` (ECI, SI units), seeded from SGP4 at TLE epoch
 - Forces: two-body gravity · J2 oblateness (Vallado eq. 8-20) · atmospheric drag with rotating atmosphere
-- Atmosphere: USSA76 piecewise exponential (11 layers, 200–700 km), **scaled by live F10.7 solar flux** fetched from NOAA SWPC; sensitivity β increases with altitude (0.006/SFU at 300 km → 0.017/SFU at 600 km)
+- Atmosphere: piecewise exponential from Vallado, *Fundamentals of Astrodynamics and Applications*, 4th ed. (9 layers, base altitudes 200–700 km), **scaled by live F10.7 solar flux** fetched from NOAA SWPC; sensitivity β increases with altitude (0.006/SFU at 300 km → 0.017/SFU at 600 km)
 - Integration: `scipy.integrate.solve_ivp` RK45, `rtol=1e-6`, `atol=1e-7`
 - A/m slider seeded from satellite geometry estimate (bus dimensions → mean projected area = SA/4); **B\*-implied Cd·A/m** shown alongside as a reference target
 
@@ -151,7 +151,7 @@ This matches NUSAT-26's TLE mean motion of 15.46 rev/day exactly — confirming 
 
 ### 2. Reading a TLE — annotated NUSAT-26 example
 
-A Three-Line Element set (TLE) is the standard format published by the US Space Force for every tracked object. Here is NUSAT-26's TLE with every field decoded:
+A Two-Line Element set (TLE) is the standard format published by the US Space Force for every tracked object. Here is NUSAT-26's TLE with every field decoded:
 
 ```
 NUSAT-26 (M SOMERVILLE)                         ← Line 0: satellite name
@@ -177,8 +177,8 @@ NUSAT-26 (M SOMERVILLE)                         ← Line 0: satellite name
                           .60424588 × 24 h = 14:30 UTC
                                     → Epoch: 2026-09-26 14:30 UTC
 
-                                     .00024559 → Ṅ: first time-derivative of mean motion
-                                                   (rev/day²) — positive means orbit is
+                                     .00024559 → ṅ/2: half the first time-derivative of mean
+                                                   motion (rev/day²) — positive means orbit is
                                                    shrinking (drag is increasing mean motion)
 
                                                   50917-3 → B* drag term
@@ -244,11 +244,11 @@ The orbit oscillates between 434 and 440 km — exactly the ±3 km oscillation v
 B* = ρ₀ × Cd × A / (2m)       [units: 1/Rₑ]
 ```
 
-where ρ₀ = 2.461 × 10⁻⁵ kg/m²/Rₑ is SGP4's reference density. B* encodes the satellite's aerodynamic properties in a single number that is calibrated against real tracking data. It implicitly captures Cd, the cross-sectional area A, the mass m, and the actual atmospheric density at epoch — all in one observed quantity.
+where ρ₀ = 2.461 × 10⁻⁵ kg/m² per km × 6378.135 km = 0.157 kg/m² per Rₑ is SGP4's reference density. B* encodes the satellite's aerodynamic properties in a single number that is calibrated against real tracking data. It implicitly captures Cd, the cross-sectional area A, the mass m, and the actual atmospheric density at epoch — all in one observed quantity.
 
 The inverse relationship gives the implied Cd·A/m:
 ```
-Cd · A/m ≈ B* × 2 / ρ₀
+Cd · A/m ≈ B* × 2 / ρ₀ = 5.09 × 10⁻⁴ × 2 / 0.157 = 0.0065 m²/kg
 ```
 
 > **Key fact:** TLE elements are *mean* elements — short-period oscillations are averaged out and the numbers are tuned specifically for SGP4. They cannot be substituted directly into vis-viva. Always propagate through SGP4.
@@ -263,7 +263,7 @@ The drag acceleration on a satellite is:
 a_drag = ½ × Cd × (A/m) × ρ(h) × v²
 ```
 
-Atmospheric density ρ(h) falls off exponentially with altitude. At 437 km, ρ ≈ 3 × 10⁻¹⁰ kg/m³ (USSA76). As drag removes energy, the semi-major axis shrinks at a rate proportional to ρ and B*.
+Atmospheric density ρ(h) falls off exponentially with altitude. At 437 km, ρ ≈ 2 × 10⁻¹² kg/m³ (Vallado exponential model). As drag removes energy, the semi-major axis shrinks at a rate proportional to ρ and B*.
 
 Rather than solving this analytically (which requires knowing ρ precisely), **Phase 1 measures the decay rate empirically** from SGP4:
 
@@ -310,14 +310,15 @@ For a small raise Δh ≪ r this linearises to the useful planning approximation
 ```
 r₁ = 6803 km,  r₂ = 6808 km,  μ = 398 600.4 km³/s²
 
-v_t1 = √(2 × 398 600.4 × 6808 / (6803 × 13 611)) = 7.6576 km/s
+v_t1 = √(2 × 398 600.4 × 6808 / (6803 × 13 611)) = 7.6559 km/s
 Δv₁  = 7.6576 − √(398 600.4 / 6803)
-      = 7.6576 − 7.6548 = 0.0028 km/s = 2.8 m/s
+      = 7.65594 − 7.65453 = 0.00141 km/s = 1.41 m/s
 
-v_t2 = √(2 × 398 600.4 × 6803 / (6808 × 13 611)) = 7.6491 km/s  (approx)
-Δv₂  ≈ 0  (circularisation is near-zero for a small raise)
+v_t2 = √(2 × 398 600.4 × 6803 / (6808 × 13 611)) = 7.6503 km/s
+Δv₂  = √(398 600.4 / 6808) − 7.6503
+      = 7.65172 − 7.65032 = 0.00141 km/s = 1.41 m/s
 
-ΔV ≈ 2.8 m/s  (dominated by the first burn)
+ΔV ≈ 2.8 m/s  (split almost equally between the two burns)
 ```
 
 This is the ΔV that Phase 2 computes exactly for every simulated burn.
@@ -396,7 +397,7 @@ A **sun-synchronous orbit** requires the plane to drift eastward at exactly +0.9
 Setting dΩ/dt = +0.9856°/day and solving for inclination at a = 6808 km:
 
 ```
-cos(i) = −0.00482   →   i ≈ 97.3°
+cos(i) = −0.1243   →   i ≈ 97.14°
 ```
 
 NUSAT-26's TLE gives i = 97.22° — consistent with SSO design. The slightly retrograde orbit (i > 90°) makes the J2 precession eastward instead of westward, which is what SSO requires.
@@ -425,7 +426,7 @@ v_rel = v_sat − ωₑ × r⃗            ← velocity relative to atmosphere
 a_drag = −½ Cd (A/m) ρ(r) |v_rel| v_rel
 ```
 
-ρ(r) comes from the USSA76 piecewise exponential model (11 altitude layers between 200–700 km).
+ρ(r) comes from the Vallado piecewise exponential model (9 altitude layers with bases between 200–700 km).
 
 The integrator is seeded from SGP4 at the TLE epoch. From that point it propagates independently — any divergence from SGP4 reflects genuine differences between the two force models (mainly: SGP4's calibrated B* vs the assumed Cd·A/m).
 
@@ -444,7 +445,7 @@ The integrator is seeded from SGP4 at the TLE epoch. From that point it propagat
 
 ## Possible next steps
 
-- Replace USSA76 with NRLMSISE-00 (operational standard; the current scaling is a single-parameter approximation)
+- Replace the exponential atmosphere with NRLMSISE-00 (operational standard; the current scaling is a single-parameter approximation)
 - Integrate between burns with the custom propagator — remove the constant-decay assumption
 - Annual ΔV budget heatmap: sweep altitude × deadband, visualise the design trade space
 - J2 RAAN drift: propagate the orbital plane over 90 days, show SSO maintenance requirement
