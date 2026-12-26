@@ -15,6 +15,7 @@ Outputs:
   - Staircase altitude plot  (decay segments + instantaneous burn jumps)
   - Maneuver log             (time, dv, propellant consumed, cumulative totals)
   - Summary stats            (total dv, n burns, propellant consumed, decay rate)
+  - Burn interval range      (from measured drops, where tracking history is saved)
 
 Usage:
   run(name, line1, line2, target_alt, half_width, duration, isp, wet_mass,
@@ -22,9 +23,11 @@ Usage:
   Returns (fig, results_dict).
 """
 
+import csv
 import math
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -38,6 +41,11 @@ from sgp4.api import Satrec, jday
 MU = 398600.4418   # km³/s²  Earth gravitational parameter
 RE = 6371.0        # km      Earth mean radius
 G0 = 9.80665       # m/s²   standard gravity
+
+# Saved tracking history (epoch_utc, alt_km) by NORAD ID, from scripts/decay_history.py
+HISTORY_CSV = {
+    "52184": Path(__file__).resolve().parents[1] / "data/nusat26_history.csv",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +104,38 @@ def measure_decay_rate(line1: str, line2: str,
 
     slope = np.polyfit(ot, oa, 1)[0]     # km/day  (negative = decaying)
     return max(-slope, 0.005)            # return as positive value
+
+
+# ---------------------------------------------------------------------------
+# Burn interval range from measured decay
+# ---------------------------------------------------------------------------
+def load_history(norad_id: str):
+    """Return (days, alt_km) from the saved tracking history, or None if there is none."""
+    path = HISTORY_CSV.get(norad_id)
+    if path is None or not path.exists():
+        return None
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    epochs = [datetime.fromisoformat(r["epoch_utc"]) for r in rows]
+    days = np.array([(e - epochs[0]).total_seconds() / 86400.0 for e in epochs])
+    return days, np.array([float(r["alt_km"]) for r in rows])
+
+
+def measured_drop_times(days: np.ndarray, alt_km: np.ndarray, depth_km: float):
+    """
+    Time (days) the satellite really took to fall `depth_km`, from every start
+    point in the history.  Returns (min, median, max), or None if the record
+    covers less than two such drops.
+    """
+    if alt_km[0] - alt_km[-1] < 2 * depth_km:
+        return None
+    times = []
+    for i in range(len(days)):
+        hit = np.nonzero(alt_km[i:] <= alt_km[i] - depth_km)[0]
+        if len(hit) == 0:
+            break
+        times.append(days[i + hit[0]] - days[i])
+    return min(times), float(np.median(times)), max(times)
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +245,19 @@ def simulate(
         if maneuvers else 0.0
     )
 
+    # Burn interval: constant-rate value, and the range from measured drops.
+    # Scaling the decay rate by s makes a drop of D take as long as D/s did.
+    depth     = (upper if raise_to == "top" else target_alt) - lower
+    history   = load_history(line1[2:7])
+    interval_range = first_burn_range = None
+    if history is not None:
+        interval_range   = measured_drop_times(*history, depth / solar_factor)
+        first_burn_range = measured_drop_times(*history, (upper - lower) / solar_factor)
+
     return {
+        "interval_days":    depth / decay_rate,
+        "interval_range":   interval_range,      # (min, median, max) days or None
+        "first_burn_range": first_burn_range,    # (min, median, max) days or None
         "ts":             np.array(ts),
         "alts":           np.array(alts),
         "maneuvers":      maneuvers,
@@ -284,10 +336,17 @@ def plot_results(name: str, res: dict) -> plt.Figure:
                                lw=0.6, alpha=0.6),
             )
 
+    # ── Measured first-burn window ───────────────────────────────────────
+    if res["first_burn_range"] and res["first_burn_range"][0] < res["duration"]:
+        lo, _, hi = res["first_burn_range"]
+        ax.axvspan(lo, min(hi, res["duration"]), color="#777777", alpha=0.18,
+                   linewidth=0, zorder=0,
+                   label=f"First burn, measured range ({lo:.0f}–{hi:.0f} days)")
+
     # ── Axes formatting ───────────────────────────────────────────────────
     margin = max(res["upper"] - res["lower"], 2) * 1.6
     ax.set_ylim(res["lower"] - margin * 0.35,
-                res["upper"] + margin * 0.5)
+                res["upper"] + margin * 0.65)
     ax.set_xlim(0, res["duration"])
     ax.set_xlabel("Time from epoch (days)", fontsize=11)
     ax.set_ylabel("Mean altitude — |r| − Rₑ  (km)", fontsize=11)
@@ -296,8 +355,9 @@ def plot_results(name: str, res: dict) -> plt.Figure:
         fontsize=12, fontweight="bold",
     )
     ax.grid(True, linestyle="--", alpha=0.30, color="#888888")
-    # Minimal legend: only burn marker
-    ax.legend(loc="upper right", fontsize=9, framealpha=0.85)
+    # Minimal legend: burn marker and measured first-burn window
+    if ax.get_legend_handles_labels()[0]:
+        ax.legend(loc="upper right", fontsize=9, framealpha=0.85)
 
     # ── Summary stats text box ────────────────────────────────────────────
     prop_str = (f"{res['prop_consumed']:.3f} kg"
@@ -308,9 +368,12 @@ def plot_results(name: str, res: dict) -> plt.Figure:
     dv_per_km = v_ms * 1e3 / (2.0 * a_m)
     sf = res["solar_factor"]
     solar_tag = ("solar max" if sf > 1.5 else "solar min" if sf < 0.7 else "mean solar")
+    rng = res["interval_range"]
+    rng_str = f"measured {rng[0]:.0f}–{rng[2]:.0f}" if rng else "no measured range"
     stats = (
         f"Decay rate   {res['decay_rate']:.3f} km/day  [{sf:.1f}× {solar_tag}]\n"
         f"             ({dv_per_km * res['decay_rate']:.3f} m/s/day)\n"
+        f"Burn every   {res['interval_days']:.0f} days  ({rng_str})\n"
         f"Maneuvers    {res['n_maneuvers']}\n"
         f"Total ΔV     {res['total_dv_ms']:.2f} m/s\n"
         f"ΔV/year      {res['dv_per_year_ms']:.1f} m/s/yr  (steady-state)\n"
@@ -375,6 +438,10 @@ def run(
                    decay_rate_override)
 
     print(f"  Decay rate   : {res['decay_rate']:.4f} km/day")
+    print(f"  Burn interval: {res['interval_days']:.1f} days at this rate")
+    if res["interval_range"]:
+        lo, med, hi = res["interval_range"]
+        print(f"  Measured     : {lo:.1f}–{hi:.1f} days (median {med:.1f})")
     print(f"  Maneuvers    : {res['n_maneuvers']}")
     print(f"  Total ΔV     : {res['total_dv_ms']:.3f} m/s")
     print(f"  ΔV/year      : {res['dv_per_year_ms']:.2f} m/s/yr")
