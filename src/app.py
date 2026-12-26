@@ -512,27 +512,15 @@ LAUNCH_SITE_LABELS = {
 }
 
 
-@st.cache_data(show_spinner=False, ttl=3600)
-def fetch_satcat() -> dict:
-    """Download CelesTrak SATCAT CSV. Returns dict keyed by NORAD ID (int)."""
-    url = "https://celestrak.org/pub/satcat.csv"
+def fetch_satcat(norad_id: int) -> dict:
+    """Fetch one satellite's CelesTrak SATCAT record. Returns {} on any failure."""
+    url = f"https://celestrak.org/satcat/records.php?CATNR={norad_id}&FORMAT=CSV"
     try:
-        sess = requests.Session()
-        sess.headers.update(_BROWSER_HEADERS)
-        resp = sess.get(url, timeout=45)
+        resp = requests.get(url, timeout=10, headers=_BROWSER_HEADERS)
         resp.raise_for_status()
-        reader = csv.DictReader(resp.text.splitlines())
-        result = {}
-        for row in reader:
-            try:
-                norad_id = int(row.get("NORAD_CAT_ID", "").strip())
-                result[norad_id] = row
-            except ValueError:
-                continue
-        return result
+        return next(csv.DictReader(resp.text.splitlines()), {})
     except Exception:
         return {}
-
 
 
 def _spacetrack_satcat(norad_id: int) -> dict:
@@ -577,6 +565,15 @@ def _spacetrack_satcat(norad_id: int) -> dict:
         }
     except Exception:
         return {}
+
+
+@st.cache_data(show_spinner=False, ttl=600)
+def lookup_satcat(norad_id: int) -> dict:
+    """
+    SATCAT record from Space-Track, else CelesTrak.  Cached because Streamlit
+    reruns the whole script, and so this lookup, on every widget change.
+    """
+    return _spacetrack_satcat(norad_id) or fetch_satcat(norad_id)
 
 
 def classify_orbit(alt_km: float, incl_deg: float) -> str:
@@ -1017,11 +1014,7 @@ else:
         )
 
         with st.spinner("Looking up SATCAT..."):
-            sat_row = _spacetrack_satcat(info["norad_id"])
-            if not sat_row:
-                satcat = fetch_satcat()
-                sat_row = satcat.get(info["norad_id"], {})
-
+            sat_row = lookup_satcat(info["norad_id"])
 
         if sat_row:
             # Parse fields

@@ -10,7 +10,7 @@
 #   Inclination:   97.23 deg (sun-synchronous)
 #   Period:        93.2 min
 #   Decay rate:    0.143 km/day (measured from 7-day SGP4 propagation)
-#   B* drag term:  5.09e-3
+#   B* drag term:  5.09e-4
 
 NUSAT-26 (M SOMERVILLE)
 1 52184U 22033AD  26269.60424588  .00024559  00000+0  50917-3 0  9991
