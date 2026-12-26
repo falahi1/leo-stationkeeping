@@ -18,9 +18,32 @@
 
 The Streamlit app supports four satellite families live: **Satellogic ÑuSat**, **Planet Labs Dove**, **Spire LEMUR**, and the **ISS** — select any individual satellite from the fetched TLE catalogue and run all analyses on it.
 
+> **The stationkeeping is simulated.** NUSAT-26's 2026 tracking history shows no orbit raise. Phase 2 answers what holding its altitude *would* cost.
+
+---
+
+## Measured decay — NUSAT-26, 2026
+
+![Measured altitude, decay rate and F10.7 solar flux for NUSAT-26, September to December 2026](docs/decay_history.png)
+
+*Altitude from every published TLE (top), decay rate from 7-day fits (middle) and F10.7 solar flux (bottom). Data: CelesTrak. Altitude in this figure is a − 6378.137 km, which is 7.1 km lower than the |**r**| − 6371 km used elsewhere in this README.*
+
+| Quantity (measured) | Value |
+|---|---|
+| Altitude, 1 Jan → 24 Dec 2026 | 466.6 → 425.8 km (a − 6371 km) |
+| Mean decay rate, 1 Jan → 24 Dec | 0.114 km/day |
+| 7-day decay rate, Sep–Dec | 0.06–0.19 km/day |
+| Weekly decay rate vs F10.7, Sep–Dec | r = 0.73 (n = 16 weeks) |
+| Time to fall 5 km from 26 Sep | 42.6 days (35.0 predicted from the 0.143 km/day TLE rate) |
+| Time to fall 10 km, all complete drops in 2026 | 73–102 days (median 91) |
+
+A decay rate taken from one TLE is a snapshot: the real rate changed by a factor of three within four months. The simulator therefore reports the measured range of burn intervals beside its constant-rate value. That range is available for NUSAT-26 only, the one satellite with saved history.
+
 ---
 
 ## Results — NUSAT-26 (M Somerville), epoch 2026-09-26
+
+These results come from the single saved TLE and its 0.143 km/day SGP4 rate, so they are reproducible but specific to that date.
 
 ### Orbit characterisation (Phase 1)
 
@@ -33,7 +56,7 @@ The Streamlit app supports four satellite families live: **Satellogic ÑuSat**, 
 | Apogee altitude | 440 km |
 | Eccentricity | 0.000 44  (near-circular) |
 | Altitude decay rate (SGP4, 7-day fit) | **0.143 km/day** |
-| Annual altitude loss | 52.2 km/yr |
+| Annual altitude loss (if that rate held) | 52.2 km/yr |
 
 ### Stationkeeping budget (Phase 2, ±5 km deadband, Isp = 65 s, 40 kg — cold gas N₂)
 
@@ -53,7 +76,9 @@ The Streamlit app supports four satellite families live: **Satellogic ÑuSat**, 
 | SGP4 (operational) | 0.143 km/day | Calibrated B* from tracking data |
 | Custom RK45 | 0.198 km/day | Two-body + J2 + exponential-atmosphere drag (Cd = 2.2, A/m = 0.010 m²/kg, F10.7 = 150) |
 
-The RK45 rate is 38% higher. SGP4's B* is fitted to actual observed tracking, while the RK45 uses an assumed area-to-mass ratio and a mean-solar-activity atmosphere. An A/m of about 0.007 m²/kg would match the SGP4 rate at the same Cd and F10.7.
+The RK45 rate is 38% higher than SGP4's. SGP4's B* is fitted to actual observed tracking, while the RK45 uses an assumed area-to-mass ratio and a mean-solar-activity atmosphere. An A/m of about 0.007 m²/kg would match the SGP4 rate at the same Cd and F10.7.
+
+Much of the gap is the F10.7 = 150 assumption. The observed 7-day mean around 26 September was 103, and with that value the RK45 gives 0.107 km/day, against 0.115 km/day measured from tracking. This is a check at one date, not a validation of the model.
 
 ---
 
@@ -64,6 +89,10 @@ git clone https://github.com/falahi1/leo-stationkeeping.git
 cd leo-stationkeeping
 pip install -r requirements.txt
 
+# The app needs a secrets file to start; an empty one is enough.
+# Add SPACETRACK_USER and SPACETRACK_PASS to it to use Space-Track.
+python -c "open('.streamlit/secrets.toml', 'a').close()"
+
 # Interactive Streamlit app (recommended)
 streamlit run src/app.py
 
@@ -71,6 +100,11 @@ streamlit run src/app.py
 python src/phase1_altitude_plot.py    # SGP4 altitude decay plot
 python src/phase1_groundtrack.py      # 24-hour ground track
 python src/phase2_stationkeeping.py   # Stationkeeping simulation
+python scripts/decay_history.py       # Measured decay vs solar activity
+
+# Checks
+pip install pytest
+python -m pytest tests
 ```
 
 Figures are saved to `figures/` (versioned: `phase1_altitude_v1.png`, `v2.png`, …).  
@@ -91,6 +125,7 @@ On first run, `skyfield` will download two small data files (~1 MB); these are c
 - Deadband control: impulsive Hohmann raise fires when altitude drops below the lower limit
 - ΔV: exact two-impulse Hohmann formula from vis-viva equation
 - Propellant: Tsiolkovsky rocket equation `dm = m(1 − exp(−ΔV / (Isp g₀)))`
+- **Burn interval range:** for NUSAT-26, the time the satellite really took to fall through the same depth, from every start date in its saved 2026 history (min, median, max)
 - **Burn duration:** `t_burn = Δm × Isp × g₀ / F` — finite burn time shown in maneuver log
 - Steady-state ΔV/year: `ṙ × 365.25 × v_circ / (2a)` — independent of window size
 - **Solar activity multiplier:** scales decay rate from 0.3× (solar min) to 3.0× (solar max)
@@ -311,7 +346,7 @@ For a small raise Δh ≪ r this linearises to the useful planning approximation
 r₁ = 6803 km,  r₂ = 6808 km,  μ = 398 600.4 km³/s²
 
 v_t1 = √(2 × 398 600.4 × 6808 / (6803 × 13 611)) = 7.6559 km/s
-Δv₁  = 7.6576 − √(398 600.4 / 6803)
+Δv₁  = 7.6559 − √(398 600.4 / 6803)
       = 7.65594 − 7.65453 = 0.00141 km/s = 1.41 m/s
 
 v_t2 = √(2 × 398 600.4 × 6803 / (6808 × 13 611)) = 7.6503 km/s
@@ -347,7 +382,7 @@ Therefore:
          ≈ 29 m/s/yr
 ```
 
-This result is **independent of deadband width**: wider deadbands mean fewer, larger burns; narrower deadbands mean more, smaller burns; the total ΔV/year is identical either way, because the satellite always recovers the same total altitude loss.
+At a constant decay rate, this result is **independent of deadband width**: wider deadbands mean fewer, larger burns; narrower deadbands mean more, smaller burns; the total ΔV/year is identical either way, because the satellite always recovers the same total altitude loss.
 
 ---
 
@@ -406,7 +441,7 @@ NUSAT-26's TLE gives i = 97.22° — consistent with SSO design. The slightly re
 
 ### 8. Custom propagator — equations of motion
 
-`propagator.py` integrates the full 6-DOF state **r** = [x, y, z, ẋ, ẏ, ż] in ECI (SI units). The total acceleration has three terms:
+`propagator.py` integrates the six-element translational state **r** = [x, y, z, ẋ, ẏ, ż] in ECI (SI units). The total acceleration has three terms:
 
 **Two-body gravity:**
 ```
@@ -435,8 +470,8 @@ The integrator is seeded from SGP4 at the TLE epoch. From that point it propagat
 ## Assumptions and limitations
 
 - SGP4 is optimised for short-arc propagation (days to weeks); accuracy degrades over months as B* is fixed at epoch
-- Stationkeeping simulation uses a constant decay rate — valid for short windows (~weeks)
-- Custom propagator uses a mean-solar-activity atmosphere; actual density varies by up to 10× with the solar cycle
+- Stationkeeping simulation uses a constant decay rate — valid for short windows (~weeks); the measured 7-day rate varied from 0.06 to 0.19 km/day in Sep–Dec 2026
+- Custom propagator scales a fixed density table by a single F10.7 value held constant over the run; actual density varies by up to 10× with the solar cycle
 - Only J2 gravitational harmonic modelled; J3–J6, lunar/solar third-body, and SRP are omitted
 - Trajectory change at each burn is instantaneous (impulsive ΔV approximation); burn duration is estimated from thrust and shown in the maneuver log for reference
 - Isp and wet mass default to values from public mission docs; actual values are proprietary and may differ
@@ -456,7 +491,10 @@ The integrator is seeded from SGP4 at the TLE epoch. From that point it propagat
 ## Repository layout
 
 ```
-data/           saved TLEs with retrieval date (fixed epoch → reproducible results)
+data/           saved TLE, NUSAT-26 orbit history and F10.7 history (reproducible results)
+docs/           figures shown in this README
+scripts/        decay_history.py — measured decay vs solar activity
+tests/          physics and measured-decay checks (pytest)
 src/            source code — one module per phase + Streamlit app
   app.py                  Streamlit web app (About, Altitude Decay, Ground Track, Globe, Stationkeeping)
   phase1_altitude_plot.py SGP4 altitude decay figure

@@ -1543,6 +1543,13 @@ else:
                 f"Run ID: {run_id}"
             )
 
+            rng = res["interval_range"]
+            st.caption(
+                f"Burn interval: {res['interval_days']:.0f} days at this constant rate  ·  "
+                + (f"{rng[0]:.0f}–{rng[2]:.0f} days from measured drops (median {rng[1]:.0f})"
+                   if rng else "no measured range (not enough saved tracking history)")
+            )
+
             # ── Staircase figure ───────────────────────────────────────────
             st.image(st.session_state.sk_bytes, use_container_width=True)
 
