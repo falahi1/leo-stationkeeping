@@ -38,6 +38,19 @@ export function farPositions(body, startMs, minutes) {
   return { xyz, minutes, count: 1 };
 }
 
+/** One whole lap of an orbit as it lies in space, held at the angle the Earth has at startMs: points
+ *  [x, y, z] in the axes above.  To draw it m minutes later, turn it back by the Earth's turn since. */
+export function lap(orbit, startMs) {
+  const steps = 240;
+  return held(propagate(orbit, startMs, DAY_MIN / orbit.MEAN_MOTION / steps, steps + 1), startMs);
+}
+
+/** The same for one body of far.json, or null: its stored points from the first `days`. */
+export function farLap(body, startMs, days) {
+  const points = body ? body.km.filter((_, i) => body.t[i] <= body.t[0] + days) : [];
+  return held(equatorOfDate(points, startMs), startMs);
+}
+
 /** What the worker posts: low orbits, then everything else.  See orbits-worker.js. */
 export function* batches({ satellites, far, startMs, minutes }) {
   const low = satellites.filter(s => s.has_history);
@@ -130,6 +143,16 @@ function earthSpin(startMs, minutes) {
     spin[m * 2 + 1] = Math.sin(angle);
   }
   return spin;
+}
+
+// Every point turned by the Earth's angle at startMs, leaving out unknown ones.
+function held(km, startMs) {
+  const [c, s] = earthSpin(startMs, 1), points = [];
+  for (let p = 0; p < km.length; p += 3) {
+    const [x, y, z] = [km[p], km[p + 1], km[p + 2]];
+    if (!Number.isNaN(x)) points.push([c * x + s * y, c * y - s * x, z]);
+  }
+  return points;
 }
 
 // Into Earth-fixed axes.

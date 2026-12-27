@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { batches, farPositions, positions } from '../js/orbits.js';
+import { batches, farLap, farPositions, lap, positions } from '../js/orbits.js';
 
 const fixture = JSON.parse(readFileSync(new URL('orbits.json', import.meta.url)));
 const { satellites, far, expected_km: expected } = fixture;
@@ -96,6 +96,37 @@ test('far bodies are NaN outside their stored times', () => {
   assert.ok(missing(xyz.slice(0, 60 * 3)) && missing(xyz.slice(-60 * 3)));
   assert.ok(known(xyz.slice(60 * 3, -60 * 3)));
   assert.ok(missing(farPositions(null, start, 5).xyz));
+});
+
+// The path is drawn in space, so it is the same ellipse however the Earth turns: it starts where the
+// satellite is, closes on itself, and has the lowest and highest points a(1 - e) and a(1 + e).
+for (const name of ['GPS 7', 'GOES-19', 'Chandra']) {
+  test(`one lap of ${name} is a closed ellipse`, () => {
+    const { orbit } = named(name), path = lap(orbit, start), km = path.map(p => Math.hypot(...p));
+    const axis = Math.cbrt(398600.4418 / (orbit.MEAN_MOTION * 2 * Math.PI / 86400) ** 2);
+    assert.ok(apart(path[0], point(positions([named(name)], start, 1), 0, 0)) < 0.01);
+    assert.ok(apart(path[0], path.at(-1)) < 0.005 * axis, `ends ${apart(path[0], path.at(-1))} km away`);
+    assert.ok(Math.abs(Math.min(...km) - axis * (1 - orbit.ECCENTRICITY)) < 0.005 * axis);
+    assert.ok(Math.abs(Math.max(...km) - axis * (1 + +orbit.ECCENTRICITY)) < 0.005 * axis);
+  });
+}
+
+// Two days of the Moon are stored in the fixture: it goes round the stars in 27.32 days, up to a
+// fifth faster or slower than that along its oval.
+test("the Moon's path keeps to the stars, not to the turning Earth", () => {
+  const path = farLap(far.moon, start, 27.32), days = far.moon.t.at(-1) - far.moon.t[0];
+  assert.ok(path.length === far.moon.t.length && path.every(p => Math.hypot(...p) > 356_000 && Math.hypot(...p) < 407_000));
+  const [a, b] = [path[0], path.at(-1)];
+  const degrees = Math.acos(a.reduce((sum, v, i) => sum + v * b[i], 0) / Math.hypot(...a) / Math.hypot(...b)) * 180 / Math.PI;
+  assert.ok(Math.abs(degrees / (360 / 27.32 * days) - 1) < 0.2, `${degrees} degrees`);
+  assert.ok(farLap(far.moon, start, 1).length < path.length);
+  const first = Date.UTC(2026, 0, 1) + far.moon.t[0] * DAY * MINUTE_MS + 1;
+  assert.ok(apart(farLap(far.moon, first, 27.32)[0], [...farPositions(far.moon, first, 1).xyz]) < 1);
+});
+
+test('no path without an orbit', () => {
+  assert.deepEqual(farLap(null, start, 27.32), []);
+  assert.deepEqual(lap({}, start), []);
 });
 
 test('batches: low orbits first, then the rest with James Webb and the Moon', () => {
