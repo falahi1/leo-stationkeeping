@@ -77,7 +77,7 @@ def small_data(folder, *extra):
     shutil.copy(FIXTURES / "catalogue.json", folder)
     (folder / "history").mkdir()
     rows = (FIXTURES / "history" / "60500.csv").read_text().splitlines()
-    store.history_path(folder, "60500").write_text("\n".join([store.HEADER] + rows[-120:]))
+    store.history_path(folder, "60500").write_text("\n".join(rows[:91]))
     orbits = read(FIXTURES / "latest.json")["orbits"] + list(extra)
     (folder / "latest.json").write_text(json.dumps({"retrieved_utc": "", "orbits": orbits}))
     return folder
@@ -218,6 +218,9 @@ FRESH = [r["NORAD_CAT_ID"] for r in read(FIXTURES / "latest.json")["orbits"]
          if r["NORAD_CAT_ID"] not in (WEBB, USA324)]
 
 
+DUE = datetime(2027, 1, 1)       # when a history must have begun, for tests of something else
+
+
 def damage(data, sat_ids):
     for i in sat_ids:
         store.history_path(data, i).write_text(store.HEADER + "\n2026-12-0")
@@ -238,7 +241,7 @@ def test_a_solver_failure_costs_only_that_satellite(monkeypatch):
     def fail(*args):
         raise RuntimeError("step size became too small")
     monkeypatch.setattr(decay, "sink", fail)                # in this process: a pool wouldn't see it
-    result = build._study((FIXTURES, NUSAT26, SUN))
+    result = build._study((FIXTURES, NUSAT26, SUN, DUE))
     assert "RuntimeError: step size became too small" in result
 
 
@@ -263,9 +266,9 @@ def test_a_solver_failure_in_a_real_pool(tmp_path, monkeypatch, capsys, real_poo
 def test_a_history_that_cannot_be_right_is_a_failure(tmp_path, rows, problem):
     (tmp_path / "history").mkdir()
     store.history_path(tmp_path, "1").write_text("\n".join([store.HEADER, *rows]))
-    assert problem in build._study((tmp_path, "1", SUN))
+    assert problem in build._study((tmp_path, "1", SUN, DUE))
     store.history_path(tmp_path, "1").write_text("")
-    assert "no rows" in build._study((tmp_path, "1", SUN))
+    assert "no rows" in build._study((tmp_path, "1", SUN, DUE))
 
 
 def test_a_shuffled_history_does_not_hang(tmp_path):
@@ -273,22 +276,74 @@ def test_a_shuffled_history_does_not_hang(tmp_path):
     rows = (FIXTURES / "history" / "60500.csv").read_text().splitlines()[1:]
     np.random.default_rng(0).shuffle(rows)
     store.history_path(tmp_path, "1").write_text("\n".join([store.HEADER, *rows]))
-    assert "backwards" in build._study((tmp_path, "1", SUN))
+    assert "backwards" in build._study((tmp_path, "1", SUN, DUE))
 
 
 def test_a_satellite_still_settling_is_not_a_failure(tmp_path):
     (tmp_path / "history").mkdir()
     store.history_path(tmp_path, "1").write_text(f"{store.HEADER}\n2026-12-20T00:00:00,15.2\n")
-    assert build._study((tmp_path, "1", SUN)) is None
+    assert build._study((tmp_path, "1", SUN, DUE)) is None
+
+
+def set_launch(data, sat_id, launched):
+    catalogue = read(data / "catalogue.json")
+    for r in catalogue:
+        if r["NORAD_CAT_ID"] == sat_id:
+            r["LAUNCH"] = launched
+    (data / "catalogue.json").write_text(json.dumps(catalogue))
+
+
+def last_rows(data, sat_id, n):
+    rows = (FIXTURES / "history" / f"{sat_id}.csv").read_text().splitlines()
+    store.history_path(data, sat_id).write_text("\n".join([store.HEADER] + rows[-n:]))
+
+
+@pytest.mark.parametrize("rows", [3, 160])                  # 160 are the last 40 days
+def test_an_old_satellite_with_only_new_tracking_is_a_failure(tmp_path, capsys, rows):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    last_rows(data, "55048", rows)
+    build.build(data, out, NOW, Session())
+    [line] = [x for x in capsys.readouterr().err.splitlines() if "55048" in x]
+    assert "starts on 2026-1" in line
+    assert by_id(out)["55048"]["has_history"] is False
+
+
+def test_a_new_satellite_with_three_rows_is_not_a_failure(tmp_path, capsys):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    last_rows(data, "55048", 3)
+    set_launch(data, "55048", "2026-12-10")
+    build.build(data, out, NOW, Session())
+    assert "55048" not in capsys.readouterr().err
+    assert by_id(out)["55048"]["has_history"] is False
+
+
+@pytest.mark.parametrize("others", [[], ["20580", "33053", "25994", "27424"]])
+def test_emptied_histories_are_noticed_after_an_update(tmp_path, capsys, others):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    build.build(data, out, NOW, Session())
+    before = {p.name: p.read_bytes() for p in out.glob("*.json")}
+    latest = read(data / "latest.json")
+    latest["orbits"] += [orbit("25544", NORAD_CAT_ID=i) for i in others]
+    (data / "latest.json").write_text(json.dumps(latest))
+    emptied = [p.stem for p in FIXTURES.glob("history/*") if p.stem != "60500"] + others
+    for i in emptied:
+        store.history_path(data, i).write_text(store.HEADER + "\n")
+    records = [r for r in latest["orbits"] if r["NORAD_CAT_ID"] in emptied]
+    assert store.merge(data, records) == len(emptied)
+    capsys.readouterr()
+    if others:
+        with pytest.raises(build.BuildError, match="11"):
+            build.build(data, out, NOW, Session())
+        assert {p.name: p.read_bytes() for p in out.glob("*.json")} == before
+    else:
+        build.build(data, out, NOW, Session())
+    printed = capsys.readouterr().err
+    assert all(f"{i} is left without a history" in printed for i in emptied)
 
 
 def test_a_missing_history_is_a_failure_unless_the_satellite_is_new(tmp_path, capsys):
     data = small_data(tmp_path / "data")
-    catalogue = read(data / "catalogue.json")
-    for r in catalogue:
-        if r["NORAD_CAT_ID"] == "56201":
-            r["LAUNCH"] = "2026-12-01"
-    (data / "catalogue.json").write_text(json.dumps(catalogue))
+    set_launch(data, "56201", "2026-12-01")
     build.build(data, tmp_path / "out", NOW, Session())
     printed = capsys.readouterr().err
     assert "55048 is left without a history: no history file" in printed
@@ -312,7 +367,7 @@ def test_no_usable_history_at_all_keeps_the_old_output(tmp_path, lost):
 def test_a_mistake_in_the_code_is_not_hidden(monkeypatch):
     monkeypatch.setattr(build, "_forecast", lambda *args: {}["B"])
     with pytest.raises(KeyError):
-        build._study((FIXTURES, NUSAT26, SUN))
+        build._study((FIXTURES, NUSAT26, SUN, DUE))
 
 
 def test_too_many_failures_keep_the_old_output(tmp_path):
@@ -383,6 +438,21 @@ def test_an_output_folder_in_use_gives_a_message_and_stays(tmp_path, monkeypatch
     assert "in use" in capsys.readouterr().err
     assert [p.name for p in out.iterdir()] == ["old.json"]
     assert {p.name for p in tmp_path.iterdir()} == {"data", "out"}
+
+
+def test_a_leftover_folder_in_use_gives_a_message(tmp_path, monkeypatch):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    (tmp_path / "out.tmp" / "heights").mkdir(parents=True)
+    out.mkdir()
+    (out / "old.json").write_text("{}")
+
+    def held(folder, ignore_errors=False):                  # as Windows does with an open file
+        if not ignore_errors:
+            raise PermissionError("in use")
+    monkeypatch.setattr(build.shutil, "rmtree", held)
+    with pytest.raises(build.BuildError, match="in use"):
+        build.build(data, out, NOW, Session())
+    assert [p.name for p in out.iterdir()] == ["old.json"]
 
 
 def test_no_sun_data_stops_with_a_message(tmp_path, monkeypatch, capsys):
@@ -487,6 +557,34 @@ def test_real_lifts_replayed_point_by_point(sat_id, monkeypatch):
             assert drop is None or drop > 0
 
 
+def test_the_first_of_two_steps_is_not_shown_unlisted(tmp_path):
+    """Tiangong was raised on day -434 and again on day -430, with little tracking between."""
+    (tmp_path / "history").mkdir()
+    shutil.copy(FIXTURES / "48274.csv", tmp_path / "history")
+    t, h = store.load(tmp_path, "48274")
+    for end in range(np.searchsorted(t, -436), t.size + 1):
+        shown_t, shown_h, found = build._shown(t[:end], h[:end])
+        assert shown_t[-1] < -435 or found[-1].t > -435
+        last = found[-1].t if found else None
+        drop = build._forecast(shown_t, shown_h, last, SUN)["drop_km_month"]
+        assert drop is None or drop > 0
+    assert found[-1].t > -435
+
+
+@pytest.mark.parametrize("climb_days, untracked_days", [(0.1, 6), (6, 0)])
+def test_the_drop_is_measured_from_the_top_of_a_climb(monkeypatch, climb_days, untracked_days):
+    monkeypatch.setattr(decay, "fit_drag", lambda *args: "odd")     # only the drop matters here
+    t, h = tracked(noise_km=0.003)
+    middle = t[-1] - 40
+    t, h = t[abs(t - middle) >= untracked_days / 2], h[abs(t - middle) >= untracked_days / 2]
+    lifted = h + 5 * np.clip((t - middle) / climb_days + 0.5, 0, 1)
+    shown_t, shown_h, [lift] = build._shown(t, lifted)
+    drop = build._forecast(shown_t, shown_h, lift.t, SUN)["drop_km_month"]
+    top = middle + max(climb_days, untracked_days) / 2
+    real = (np.interp(top, t, h) - h[-1]) / (t[-1] - top) * 30.44
+    assert drop == pytest.approx(real, rel=0.02)
+
+
 def test_a_look_ahead_skips_a_climb_that_was_under_way():
     t, h = tracked(days=350, t0=0.0, B=0.01)
     assert 90 in build._look_ahead(t, h, [], SUN)
@@ -514,8 +612,8 @@ def test_the_mixed_up_rise_is_a_jump_but_not_a_lift(monkeypatch):
     h[t > 30.4] += 0.63
     h[t > 200] += 2                                         # a later lift on the same satellite
     monkeypatch.setattr(store, "load", lambda folder, sat_id: (t, h))
-    monkeypatch.setattr(store, "epochs", lambda folder, sat_id: list(t))
-    mixed_up, other = build._study(("", "66680", SUN)), build._study(("", "66681", SUN))
+    monkeypatch.setattr(store, "epochs", lambda folder, sat_id: [store.ORIGIN + timedelta(x) for x in t])
+    mixed_up, other = build._study(("", "66680", SUN, DUE)), build._study(("", "66681", SUN, DUE))
     assert [x.t for x in mixed_up["lifts"]] == pytest.approx([200], abs=0.3)
     assert [x.t for x in other["lifts"]] == pytest.approx([30.4, 200], abs=0.3)
 

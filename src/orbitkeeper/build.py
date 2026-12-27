@@ -26,7 +26,7 @@ import math
 import os
 import shutil
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -53,8 +53,8 @@ NOT_LIFTS = [
 
 # Our choices.
 MAX_FAILED = 10         # satellites whose tracking can't be used, before the build gives up
-NEW_DAYS = 250          # a satellite launched longer ago than this should have a history.  Of the
-                        # 253, the slowest was first tracked 220 days after launch
+NEW_DAYS = 250          # a history must begin this soon after launch, or after store.HISTORY_START.
+                        # Of the 253, the slowest was first tracked 220 days after launch
 THIN_KM = 0.05, 0.1, 0.2, 0.4, 0.8      # height error allowed by thinning: the first that fits
 MAX_HEIGHTS_BYTES = 19_500              # the limit is 20 kB
 MONTH_DAYS = 30.44                      # as in the sketch
@@ -98,8 +98,12 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     studies = _studies(data, satellites, catalogue, f107, now, workers)
 
     new = out.with_name(out.name + ".tmp")
-    shutil.rmtree(new, ignore_errors=True)
-    (new / "heights").mkdir(parents=True)
+    try:
+        if new.exists():
+            shutil.rmtree(new)
+        (new / "heights").mkdir(parents=True)
+    except OSError as error:
+        raise BuildError(f"{new} can't be replaced, so {out} keeps the old files ({error})") from error
     for i, study in studies.items():
         store.write_text(new / "heights" / f"{i}.json", study["heights"])
     forecasts = {i: study["forecast"] for i, study in studies.items()}
@@ -229,15 +233,16 @@ def _summary(drops):
 
 def _studies(data, satellites, catalogue, f107, now, workers) -> dict[str, dict]:
     """What the tracking says of each satellite that has any.  Reports those it can't use."""
-    tracked, failed = [], {}
+    jobs, failed = [], {}
     for s in satellites:
         i = s["id"]
+        due = _history_due(catalogue.get(i, {}).get("LAUNCH"))
         if store.history_path(data, i).exists():
-            tracked.append(i)
-        elif s["history"] == "1" and not _is_new(catalogue.get(i, {}).get("LAUNCH"), now):
+            jobs.append((data, i, f107, due))
+        elif s["history"] == "1" and now.replace(tzinfo=None) > due:
             failed[i] = "no history file"
     with Pool(workers) as pool:
-        results = dict(zip(tracked, pool.map(_study, [(data, i, f107) for i in tracked], chunksize=4)))
+        results = dict(zip([job[1] for job in jobs], pool.map(_study, jobs, chunksize=4)))
     failed |= {i: r for i, r in results.items() if isinstance(r, str)}
     for i, error in failed.items():
         print(f"{i} is left without a history: {error}", file=sys.stderr)
@@ -259,19 +264,23 @@ def _report_sizes(studies):
             print(f"heights/{i}.json is thinned to {error_km} km, not {THIN_KM[0]}", file=sys.stderr)
 
 
-def _is_new(launched, now) -> bool:
-    return bool(launched) and now.date() - date.fromisoformat(launched) <= timedelta(NEW_DAYS)
+def _history_due(launched) -> datetime:
+    """The latest day a satellite's history can begin.  With no launch date, takes it as old."""
+    start = datetime.fromisoformat(launched) if launched else store.HISTORY_START
+    return max(start, store.HISTORY_START) + timedelta(NEW_DAYS)
 
 
 def _study(job) -> dict | str | None:
     """What the tracking of one satellite says, what went wrong, or None if there is none to go on."""
-    data, sat_id, f107 = job
+    data, sat_id, f107, due = job
     try:
         epochs = store.epochs(data, sat_id)
         if not epochs:
             raise ValueError("no rows")
         if any(later < earlier for earlier, later in zip(epochs, epochs[1:])):
             raise ValueError("times go backwards")
+        if epochs[0] > due:             # emptied or cut, and perhaps added to since
+            raise ValueError(f"starts on {epochs[0]:%Y-%m-%d}, too late: older rows are missing")
         all_t, all_h = store.load(data, sat_id)
         if not np.isfinite(all_h).all():
             raise ValueError("a height is not a number")
@@ -301,9 +310,14 @@ def _shown(t, h) -> tuple[np.ndarray, np.ndarray, list]:
     Leaves out bad orbit fits, and everything after a rise that is too new for find_lifts to
     judge.  So the newest point is never above a lift that isn't listed yet.
     """
-    shown_t, shown_h = _without_new_rise(*_without_strays(t, h))
-    seen = t <= shown_t[-1]
-    return shown_t, shown_h, lifts.find_lifts(t[seen], h[seen])
+    while True:
+        shown_t, shown_h = _without_new_rise(*_without_strays(t, h))
+        seen = t <= shown_t[-1]
+        if seen.all():
+            return shown_t, shown_h, lifts.find_lifts(t, h)
+        # The points left out can have changed which of the others are strays, so start again
+        # without them.  Each round has fewer points, so this ends.
+        t, h = t[seen], h[seen]
 
 
 def _without_new_rise(t, h):
@@ -364,7 +378,10 @@ def _forecast(t, h, last_lift, f107):
     days = t[-1] - start
     drop_km_month = None
     if days >= decay.MIN_WINDOW_DAYS:
-        drop_km_month = round((np.interp(start, t, h) - h[-1]) / days * MONTH_DAYS, 3)
+        if last_lift is not None:       # its climb can go on, or be out of sight, for days more
+            tops = [t[top] for low, top in lifts._climbs(h) if t[low] <= last_lift]
+            start = max([start, *tops[-1:]])
+        drop_km_month = round((np.interp(start, t, h) - h[-1]) / (t[-1] - start) * MONTH_DAYS, 3)
     entry = {"t": round(t[-1], 2), "height_km": round(h[-1], 2), "drop_km_month": drop_km_month}
 
     B = decay.fit_drag(t, h, last_lift, f107)
