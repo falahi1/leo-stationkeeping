@@ -177,6 +177,7 @@ export function createPicker({ satellites, globe, hasPlace, distanceOf, beforeOr
     more.focus();
   };
   addEventListener('pointerdown', event => { if (!panel.hidden && !event.target.closest('#filters')) openPanel(false); });
+  addEventListener('click', event => { if (!panel.hidden && event.target.closest('#info-button')) openPanel(false); });
 
   input.placeholder = `Search all ${satellites.length} satellites`;
   input.disabled = false;

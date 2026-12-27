@@ -6,6 +6,7 @@ export const SPEEDS = [[1, '1×'], [10, '10×'], [60, '60×'], [300, '300×']];
 
 export class LiveTime {
   renewable = true;             // whether a new 24 hours can be had when these are over
+  grabbed = false;              // whether the slider is held: the end is then only a place
   #minute = 0;
   #running = false;
   #speed = 60;
@@ -44,6 +45,10 @@ export class LiveTime {
     if (wanted && this.#rate > 0.998) this.#rate = 1;
     if (!this.#live) this.minute += realMs / MINUTE_MS * this.speed * this.#rate;
     if (this.minute < LAST_MIN) return null;
+    if (!this.#live && (!this.running || this.grabbed)) {        // put there by hand, it stays
+      this.minute = LAST_MIN;
+      return null;
+    }
     if (this.over && this.renewable) {
       if (!this.#live) this.minute = LAST_MIN;
       return 'over';

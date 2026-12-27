@@ -2,7 +2,6 @@
 const RING = 1.28;                      // a replay's ring is about this many Earth radii at most
 const ORBIT = 0.84;                     // a whole high orbit reaches this far, in Earth radii at zoom 1
 const DOT = 16;                         // the picked satellite's dot, with its glow
-const BAR = 110;                        // the time bar and the gap under it
 
 /**
  * All in pixels.  panelEnd is the right edge of the panel beside the globe, or null when the globe has
@@ -17,8 +16,7 @@ export function placeEarth({ width, height, panelEnd }) {
   }
   const radius = Math.min(height * 0.47, (width - panelEnd) * 0.55);
   const liveSpot = [Math.max(panelEnd + 62 + radius, width * 0.655), height * 0.525];
-  // In wide windows the lowest part of an orbit may pass behind the bar, as it always has.
-  const room = Math.min(width - liveSpot[0], width < 1280 ? height - BAR - liveSpot[1] : Infinity) - DOT;
+  const room = width - liveSpot[0] - DOT;       // to the edge of the page, which is nearer than the panel
   const ring = Math.min((height - 206) / 2, (width - panelEnd - 80) / 2);
   return {
     radius, liveSpot,

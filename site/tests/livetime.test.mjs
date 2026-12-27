@@ -131,3 +131,35 @@ test('Live that can go no further ends', () => {
   clock.ms += 1500 * MINUTE;
   assert.deepEqual([time.advance(16), time.minute, time.live], ['lap', 0, false]);
 });
+
+test('moved to the end by hand, it stays there while paused', () => {
+  const { time, clock } = setUp();
+  time.running = false;
+  for (let i = 0; i < 200; i++) time.advance(16);
+  time.seek(1439);
+  for (let i = 0; i < 50; i++) assert.equal(time.advance(16), null);
+  assert.equal(time.minute, 1439);
+  clock.ms += 2000 * MINUTE;                            // also when the 24 hours are over
+  assert.deepEqual([time.advance(16), time.minute], [null, 1439]);
+  time.running = true;
+  time.renewable = false;
+  assert.deepEqual([time.advance(16), time.minute], ['lap', 0], 'Play goes on from the start');
+});
+
+test('pausing just before the end does not go past it', () => {
+  const { time } = setUp();
+  time.seek(1438.99);
+  time.running = false;
+  assert.equal(time.advance(MINUTE), null);
+  assert.equal(time.minute, 1439);
+});
+
+test('while playing it goes on from the end only when the slider is let go', () => {
+  const { time } = setUp();
+  time.grabbed = true;
+  time.seek(1439);
+  for (let i = 0; i < 50; i++) assert.equal(time.advance(16), null);
+  assert.equal(time.minute, 1439);
+  time.grabbed = false;
+  assert.deepEqual([time.advance(16), time.minute], ['lap', 0]);
+});

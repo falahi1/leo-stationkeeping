@@ -1,5 +1,6 @@
 // The satellites and their paths, drawn over the Earth.
 import { clamp, EARTH_KM, scale, size, turnZ, TURN_DEG_MIN } from './geometry.js';
+import { placeNames } from './labels.js';
 import { LAST_MIN, LEAD_MIN } from './positions.js';
 import { FAR, LOW, WEBB } from './satellites.js';
 
@@ -99,16 +100,21 @@ export function drawSky(ctx, view) {
   });
 
   ctx.globalAlpha = opacity;
-  const label = (text, spot, big = false) => {
-    ctx.font = labelFont(big);
-    const width = ctx.measureText(text).width, gap = big ? 17 : 11;
-    const x = spot.x + width + gap + 6 > view.width ? spot.x - width - gap : spot.x + gap;
-    drawLabel(ctx, text, x, spot.y + 5, { white: spot.over && zoom > 0.5 });
+  const pickedSpot = place && camera.project(place), names = [];
+  const add = (text, spot, more) => {
+    ctx.font = labelFont(more?.big);
+    names.push({ text, gap: 11, ...spot, ...more, wide: ctx.measureText(text).width });
   };
-  const pickedSpot = place && camera.project(place);
-  drawLabels(labels, pickedSpot?.seen ? { ...pickedSpot, text: picked.name } : null, view.width, label);
-  if (tiny) label('Earth', { x: camera.x, y: camera.y + 16 });
-  if (moonStrength > 0.5) label('Moon', { ...camera.project(moon), over: false });
+  if (pickedSpot?.seen) add(picked.name, pickedSpot, { big: true, gap: 17, rise: 9, dot: 16 });
+  if (tiny) add('Earth', { x: camera.x, y: camera.y + 16 });
+  for (const { text, ...spot } of labels) add(text, spot);
+  if (moonStrength > 0.5) add('Moon', { ...camera.project(moon), over: false });
+  const write = ({ text, left, y, rise = 0, big, over }) => {
+    ctx.font = labelFont(big);
+    drawLabel(ctx, text, left, y - rise + 5, { white: over && zoom > 0.5 });
+  };
+  const shown = placeNames(names, view.width);
+  shown.filter(name => !name.big).forEach(write);
 
   if (pickedSpot?.seen) {
     const ground = camera.project(scale(place, EARTH_KM / size(place)));
@@ -122,7 +128,7 @@ export function drawSky(ctx, view) {
     }
     drawDot(ctx, pickedSpot, 16, 'rgba(255, 106, 51, .24)');
     drawDot(ctx, pickedSpot, 7.5, HOT, '#fff', 2.5);
-    label(picked.name, { ...pickedSpot, y: pickedSpot.y - 9 }, true);
+    write(shown[0]);
   }
   ctx.globalAlpha = 1;
   return { hits, tip };
@@ -172,16 +178,4 @@ function drawTail(ctx, before, spot, rgb, famous) {
   ctx.moveTo(before.x, before.y);
   ctx.lineTo(spot.x, spot.y);
   ctx.stroke();
-}
-
-// Names that would lie over one another, or over the picked one's, are left out.
-function drawLabels(labels, picked, width, label) {
-  const taken = picked ? [[picked.x - 20, picked.y - 24, picked.x + 30 + picked.text.length * 10, picked.y + 14]] : [];
-  for (const spot of labels) {
-    const wide = spot.text.length * 7.6 + 16, left = spot.x + wide + 6 > width ? spot.x - wide : spot.x;
-    const box = [left, spot.y - 10, left + wide, spot.y + 10];
-    if (taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
-    taken.push(box);
-    label(spot.text, spot);
-  }
 }

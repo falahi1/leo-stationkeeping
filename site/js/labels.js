@@ -1,4 +1,5 @@
-// Where the two heights are written on the chart, so that each is plainly about its own point.
+// Where words go: the two heights on the chart, so that each is plainly about its own point, and the
+// names on the globe, so that none lies over another.
 import { clamp } from './geometry.js';
 
 const HALF = 8, LIFT = 9, BESIDE = 9;          // half a line of text, and the gaps above and beside a point
@@ -35,4 +36,24 @@ function heightsBetween(points, x) {
   const [a, b] = [points[heights.length - 1], points[heights.length]];
   if (b) heights.push(a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]));
   return heights;
+}
+
+/**
+ * The names to show on the globe, given with the most important first; one that would lie over an
+ * earlier one, or over an earlier one's dot, is left out.  Each is {text, x, y, wide, gap}: its dot, how
+ * wide it is written and how far from the dot, and may have rise, how far above the dot, and dot, the
+ * dot's radius.  Gives them back with left, where the text starts: right of the dot if the page has room.
+ */
+export function placeNames(names, width) {
+  const taken = [], placed = [];
+  for (const name of names) {
+    const { x, y, wide, gap, rise = 0, dot } = name;
+    const left = x + wide + gap + 6 > width ? x - wide - gap : x + gap;
+    const box = [left - 2, y - rise - 9, left + wide + 2, y - rise + 11];
+    if (taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
+    taken.push(box);
+    if (dot) taken.push([x - dot, y - dot, x + dot, y + dot]);
+    placed.push({ ...name, left });
+  }
+  return placed;
 }

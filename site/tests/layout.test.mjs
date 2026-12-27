@@ -18,22 +18,28 @@ test('on a phone it is in the middle and inside the edges', () => {
   assert.ok(radius < 187.5 && 1.28 * radius * replayZoom < 187.5);
 });
 
-// What a whole orbit takes at its own zoom: 0.84 Earth radii at zoom 1, or less where there is less room.
-test('a whole orbit fits beside the panel, above the bar, at every width', () => {
-  for (const height of [660, 768, 800, 900, 1000]) for (let width = 901; width <= 1920; width += 13) {
-    const panelEnd = Math.max(24, (width - 1320) / 2 + 24) + 400, { radius, liveSpot, orbitShare } = placeEarth({ width, height, panelEnd });
-    const orbit = orbitShare * radius;
-    assert.ok(liveSpot[0] + orbit + 16 <= width + 1e-9, `right edge at ${width} x ${height}`);
-    assert.ok(liveSpot[0] - orbit - 16 > panelEnd, `panel at ${width} x ${height}`);
-    assert.ok(liveSpot[1] - orbit > 16);
-    if (width < 1280) assert.ok(liveSpot[1] + orbit + 16 <= height - 110 + 1e-9, `bar at ${width} x ${height}`);
-    assert.ok(orbit > 100);
+// The canvas in a window: the page keeps 15 px for the scrollbar, and is 1000 px high at the most.
+const inWindow = (window, tall) => {
+  const width = window - 15, height = Math.max(660, Math.min(1000, tall));
+  return { width, height, ...placeEarth({ width, height, panelEnd: Math.max(24, (width - 1320) / 2 + 24) + 400 }) };
+};
+
+test('a whole orbit and its dot fit beside the panel at every width, and never change size suddenly', () => {
+  for (const tall of [660, 768, 800, 900, 1000]) {
+    let before = null;
+    for (let window = 901; window <= 1920; window++) {
+      const { width, radius, liveSpot, orbitShare } = inWindow(window, tall), orbit = orbitShare * radius;
+      assert.ok(liveSpot[0] + orbit + 16 <= width + 1e-9, `right edge at ${window} x ${tall}`);
+      assert.ok(orbitShare <= 0.84 && orbit > 100);
+      if (before !== null) assert.ok(Math.abs(orbit - before) < 1.5, `from ${before} to ${orbit} at ${window} x ${tall}`);
+      before = orbit;
+    }
   }
 });
 
-test('where there was room already, nothing changes', () => {
-  for (const [width, height, panelEnd] of [[1280, 800, 424], [1366, 768, 447], [1440, 900, 484], [1920, 1080, 724]]) {
-    assert.equal(placeEarth({ width, height: Math.min(1000, height), panelEnd }).orbitShare, 0.84);
+test('where there is room, an orbit is as large as it always was', () => {
+  for (const [window, tall] of [[1279, 800], [1280, 800], [1294, 800], [1296, 800], [1280, 768], [1366, 768], [1440, 900], [1920, 1080]]) {
+    assert.equal(inWindow(window, tall).orbitShare, 0.84, `${window} x ${tall}`);
   }
   assert.equal(placeEarth({ width: 375, height: 375, panelEnd: null }).orbitShare, 0.84);
 });

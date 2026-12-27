@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { placeLabels } from '../js/labels.js';
+import { placeLabels, placeNames } from '../js/labels.js';
 
 const words = { widthOf: () => 50, width: 390, floor: 86 };
 const place = points => placeLabels(points, words);
@@ -32,4 +32,22 @@ test('the first label goes to the left when there is room, and under the line wh
 test('the line is looked at between its points too', () => {
   const [label] = place([[0, 70], [100, 26], [330, 24]]);        // over the label, up to x = 53, it rises to 46.68
   assert.equal(label.y, 70 - 53 * 0.44 - 9);
+});
+
+const name = (text, x, y, more) => ({ text, x, y, wide: text.length * 8, gap: 11, ...more });
+const shown = names => placeNames(names, 400).map(n => n.text);
+
+test('a name goes to the right of its dot, or to the left where the page ends', () => {
+  assert.deepEqual(placeNames([name('Moon', 100, 50)], 400).map(n => n.left), [111]);
+  assert.deepEqual(placeNames([name('Moon', 390, 50)], 400).map(n => n.left), [390 - 32 - 11]);
+});
+
+test('names that would lie over a more important one are left out', () => {
+  assert.deepEqual(shown([name('James Webb', 390, 50, { gap: 17 }), name('Earth', 300, 54), name('Moon', 280, 47), name('Chandra', 100, 50)]), ['James Webb', 'Chandra']);
+  assert.deepEqual(shown([name('James Webb', 390, 50, { gap: 17 }), name('Earth', 300, 75)]), ['James Webb', 'Earth'], 'under it there is room');
+  assert.deepEqual(shown([name('A', 100, 50), name('B', 100, 50), name('C', 100, 50)]), ['A']);
+});
+
+test('nor over the dot of the picked one', () => {
+  assert.deepEqual(shown([name('GPS 11', 200, 50, { gap: 17, dot: 16 }), name('SDO', 165, 55)]), ['GPS 11']);
 });

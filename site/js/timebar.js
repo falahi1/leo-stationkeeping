@@ -8,7 +8,7 @@ import { SPEEDS } from './livetime.js';
 /**
  * A source has: running, speed, speeds [[value, label]], progress 0 to 1, sliderLabel, valueText,
  * steps [an arrow key, Page Up or Down] as parts of the whole, clock [bold, plain], tag [text, real], end {label, pressed, disabled}, and does
- * play(), seek(progress), setSpeed(value), finish().
+ * play(), seek(progress), setSpeed(value), finish(), and if it needs to know, grab(whether the slider is held).
  */
 export function createTimebar() {
   const [play, slider, speed, end, info, infoButton] = ['play', 'time', 'speed', 'live', 'info', 'info-button'].map($);
@@ -40,7 +40,13 @@ export function createTimebar() {
   }
 
   play.onclick = () => { source?.play(); refresh(); };
-  slider.oninput = () => { source?.seek(slider.value / slider.max); refresh(); };
+  slider.oninput = () => {
+    source?.grab?.(true);
+    source?.seek(slider.value / slider.max);
+    refresh();
+  };
+  slider.onpointerdown = () => source?.grab?.(true);
+  slider.onchange = () => source?.grab?.(false);
   // The keys move it by whole steps, though it can be dragged to any place.
   slider.onkeydown = event => {
     if (!source) return;
@@ -66,7 +72,12 @@ export function createTimebar() {
     pressed = true;
     if (!info.hidden && !event.target.closest('#info, #info-button')) showInfo(false);
   });
-  for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, () => setTimeout(() => { pressed = false; }, 50));
+  // Also from the keyboard, or it would lie over the filters.
+  addEventListener('click', event => { if (!info.hidden && event.target.closest('#more-filters')) showInfo(false); });
+  for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, () => {
+    source?.grab?.(false);
+    setTimeout(() => { pressed = false; }, 50);
+  });
 
   return {
     use(next) { source = next; refresh(); },
@@ -100,6 +111,7 @@ export function liveSource(time, { onSeek, onLive }) {
     get end() { return { label: 'Live', pressed: time.live, disabled: !time.canGoLive }; },
     play() { time.running = !time.running; },
     seek(progress) { time.seek(progress * LAST_MIN); onSeek(); },
+    grab(held) { time.grabbed = held; },
     setSpeed(speed) { time.speed = speed; },
     finish() { onLive(time.goLive()); },
   };
