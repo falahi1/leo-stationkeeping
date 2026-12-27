@@ -2,7 +2,7 @@
 import { EARTH_KM, MU_KM3_S2 } from './geometry.js';
 import { count, dayFromIso, farKm, longDate, monthName, msToDay, wholeKm } from './format.js';
 import { cut } from './heights.js';
-import { ISS, LOW, WEBB, WEBB_KM } from './satellites.js';
+import { ISS, LOW, OWNER_FIXES, WEBB, WEBB_KM } from './satellites.js';
 import { MIN_DAYS } from './replay.js';
 import { ABOUT, ABOUT_FAMILY, OWNERS, SITES } from './words.js';
 
@@ -107,35 +107,56 @@ export function viewText(sat, moonShown) {
   return `The line is the path ${sat.name} follows around the Earth.`;
 }
 
+/** Where the facts come from: [label, words] for each kind. */
+export function sourceNotes({ id }) {
+  const real = id in OWNER_FIXES ? "Launch, from the catalogue. Owner, from CelesTrak's catalogue." : 'Launch and owner, from the catalogue.';
+  return [['Real', real], ['Calculated', 'The rest, from its published orbit.']];
+}
+
 // --- height histories ---
 
 const YEAR = 365;
-const CALM_KM = 1;                      // a change smaller than this over the year is no change
+const CALM_KM = 1;                      // a change smaller than this in a year is no change
+const NOISE_KM = 0.1;                   // too little to say anything of a short history
 
 /**
- * The last 12 months of a history, up to the day the data was built: {say, piece, lifts, marks, from, to}.
- * marks says whether the lifts are worth marking.  reason is the one in forecasts.json, if any.
+ * The last 12 months of a history, up to the day the data was built: {say, piece, lifts, from, to}.
+ * reason is the one in forecasts.json, if any.
  */
 export function heightStory(history, { builtDay, reason }) {
   const to = builtDay, from = builtDay - YEAR;
   const piece = cut(history, Math.max(from, history.t[0]), history.t.at(-1)), lifts = piece.lifts.length;
-  const days = piece.t.at(-1) - piece.t[0], lower = piece.h[0] - piece.h.at(-1), km = Math.round(Math.abs(lower));
+  const days = piece.t.at(-1) - piece.t[0], lower = piece.h[0] - piece.h.at(-1), moved = Math.max(...piece.h) - Math.min(...piece.h);
   const whole = days > YEAR - 31;       // otherwise it was launched since, and the month says when
-  const over = whole ? 'over the last 12 months' : `since ${monthName(piece.t[0])}`;
-  const than = whole ? 'than 12 months ago' : `than in ${monthName(piece.t[0])}`;
+  const back = Math.abs(lower) / days * YEAR < CALM_KM;         // at this rate, no change in a year
+  const start = monthName(piece.t[0]), over = whole ? 'over the last 12 months' : `since ${start}`;
   const perDay = lower / days * 1000, metres = perDay < 100 ? Math.round(perDay) : Math.round(perDay / 10) * 10;
-  const pace = `about ${metres} m a day on average`;
-  const months = [...new Set(piece.lifts.map(monthName))].join(' and ');
+  const pace = `about ${metres} m a day on average`, amount = roughly(Math.abs(lower));
+  const months = [...new Set(piece.lifts.map(monthName))].join(' and '), lifted = `Lifted ${lifts === 1 ? 'once' : 'twice'}, in ${months}.`;
 
   let say;
-  if (reason === 'odd' && lower >= CALM_KM) say = `${km} km lower ${over}, but thin air alone doesn't explain it.`;
-  else if (lifts > 2) say = `Drifts lower, then gets lifted back up. Tracking shows ${lifts} lifts ${over}.`;
-  else if (Math.abs(lower) < CALM_KM) say = `Holding steady: its height has changed by less than 1 km ${over}.`;
-  else if (lower < 0) say = `${km} km higher ${than}${lifts ? `, after ${lifts === 1 ? 'a lift' : 'lifts'} in ${months}` : ''}.`;
-  else if (lifts) say = `Lifted ${lifts === 1 ? 'once' : 'twice'}, in ${months}. Overall it's ${km} km lower ${over}, ${pace}.`;
-  else say = `${perDay < 100 ? 'Drifting slowly lower' : perDay < 250 ? 'Drifting lower' : 'Low enough now that it is dropping quickly'}: ${km} km ${over}, ${pace}.`;
-  return { say, piece, lifts, marks: lifts > 2 || lifts > 0 && Math.abs(lower) >= CALM_KM, from, to };
+  if (lifts > 2) {
+    if (Math.abs(lower) < CALM_KM) say = `Drifts lower, then gets lifted back up. Tracking shows ${lifts} lifts ${over}.`;
+    else say = `Lifted ${lifts} times ${over}, ${lower > 0 ? `but ${amount} lower` : `and ${amount} higher`} overall.`;
+  } else if (back && moved >= CALM_KM) {
+    say = `Its height changed by ${roughly(moved)} ${over}, but it's back where it was.${lifts ? ` ${lifted}` : ''}`;
+  } else if (back) {
+    say = `Holding steady: its height has changed by less than 1 km ${over}${lifts ? `, with ${lifts === 1 ? 'one lift' : 'two lifts'}, in ${months}` : ''}.`;
+  } else if (Math.abs(lower) < NOISE_KM && !lifts) {
+    say = `Tracked only since ${start}. Its height has changed by less than 100 m so far.`;
+  } else if (lower < 0) {
+    say = `${amount} higher than ${whole ? '12 months ago' : `in ${start}`}${lifts ? `, after ${lifts === 1 ? 'a lift' : 'lifts'} in ${months}` : ''}.`;
+  } else if (lifts) {
+    say = `${lifted} Overall it's ${amount} lower ${over}, ${pace}.`;
+  } else if (reason === 'odd') {
+    say = `${amount} lower ${over}, but thin air alone doesn't explain it.`;
+  } else {
+    say = `${perDay < 100 ? 'Drifting slowly lower' : perDay < 250 ? 'Drifting lower' : 'Low enough now that it is dropping quickly'}: ${amount} ${over}, ${pace}.`;
+  }
+  return { say, piece, lifts, from, to };
 }
+
+const roughly = km => km < 0.95 ? `${Math.round(km * 100) * 10} m` : `${Math.round(km)} km`;
 
 const OLD_DAYS = 2;
 

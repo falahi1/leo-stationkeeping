@@ -333,7 +333,7 @@ nav a:hover { color: var(--ink); }
 .under b { font-weight: 600; color: var(--ink); }
 .info {
   position: absolute;
-  z-index: 4;
+  z-index: 5;                           /* over the filters, under the search list */
   right: 0;
   bottom: calc(100% + 10px);
   width: min(370px, 100%);

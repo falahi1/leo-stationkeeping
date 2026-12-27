@@ -7,7 +7,7 @@ import { SPEEDS } from './livetime.js';
 
 /**
  * A source has: running, speed, speeds [[value, label]], progress 0 to 1, sliderLabel, valueText,
- * clock [bold, plain], tag [text, real], end {label, pressed, disabled}, and does
+ * steps [an arrow key, Page Up or Down] as parts of the whole, clock [bold, plain], tag [text, real], end {label, pressed, disabled}, and does
  * play(), seek(progress), setSpeed(value), finish().
  */
 export function createTimebar() {
@@ -41,6 +41,16 @@ export function createTimebar() {
 
   play.onclick = () => { source?.play(); refresh(); };
   slider.oninput = () => { source?.seek(slider.value / slider.max); refresh(); };
+  // The keys move it by whole steps, though it can be dragged to any place.
+  slider.onkeydown = event => {
+    if (!source) return;
+    const [small, large] = source.steps;
+    const by = { ArrowRight: small, ArrowUp: small, ArrowLeft: -small, ArrowDown: -small, PageUp: large, PageDown: -large }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    source.seek(Math.max(0, Math.min(1, source.progress + by)));
+    refresh();
+  };
   speed.onchange = () => { source?.setSpeed(+speed.value); refresh(); };
   end.onclick = () => { source?.finish(); refresh(); };
 
@@ -78,6 +88,7 @@ export function liveSource(time, { onSeek, onLive }) {
     speeds: SPEEDS,
     sliderLabel: 'Time over the next 24 hours',
     tag: ['Simulated', false],
+    steps: [5 / LAST_MIN, 60 / LAST_MIN],
     get running() { return time.running; },
     get speed() { return time.speed; },
     get progress() { return time.minute / LAST_MIN; },

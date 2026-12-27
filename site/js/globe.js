@@ -3,7 +3,7 @@
 import { Camera } from './camera.js';
 import { whereabouts } from './describe.js';
 import { $, isWide, setText, still } from './dom.js';
-import { createEarth } from './earth.js';
+import { createEarth, NoEarth } from './earth.js';
 import { clamp, latLon, RAD, size, sunOverhead, TURN_DEG_MIN, unit, wrap } from './geometry.js';
 import { watchGestures } from './gestures.js';
 import { placeEarth } from './layout.js';
@@ -32,17 +32,17 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
   let picked = null, waiting = false, following = true, hovered = null, hits = [];
   let replay = null, turnedMin = 0, zoomBefore = 1;
   const mix = { layout: 0, sky: 1, ring: 0 };                   // from the live globe to a replay
-  let hurryUntil = 0, width = 600, height = 600, pixelRatio = 1, liveSpot, replaySpot, replayZoom = 0.7;
+  let hurryUntil = 0, width = 600, height = 600, pixelRatio = 1, liveSpot, replaySpot, replayZoom = 0.7, orbitShare = 0.84;
 
   const placeOf = id => positions.at(id, time.minute);
   const sun = () => sunOverhead(time.ms + turnedMin * 60_000);
   const distanceOf = id => { const p = placeOf(id); return p ? size(p) : null; };
-  const fit = s => fitZoom(s, s.id === WEBB ? distanceOf(WEBB) ?? s.reachKm : s.reachKm);
+  const fit = s => fitZoom(s, { share: orbitShare, distanceKm: s.id === WEBB ? distanceOf(WEBB) ?? s.reachKm : s.reachKm });
 
   // The zoom for each orbit box, from one satellite in it.
-  const fits = [[LOW], [MEDIUM, 'GPS 11'], [HIGH, 'GOES-19'], [FAR, 'Chandra']].map(([group, name]) => {
+  const fitsNow = () => [[LOW], [MEDIUM, 'GPS 11'], [HIGH, 'GOES-19'], [FAR, 'Chandra']].map(([group, name]) => {
     const inGroup = satellites.filter(s => s.group === group), s = inGroup.find(s => s.name === name) ?? inGroup[0];
-    return s ? fitZoom(s) * (group === FAR ? 0.98 : 1) : 1;
+    return s ? fit(s) * (group === FAR ? 0.98 : 1) : 1;
   });
 
   // --- paths, worked out when first needed for each 24 hours ---
@@ -86,7 +86,8 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
   // --- zoom ---
   function farthest() {
     if (replay) return Math.min(0.8, replayZoom);
-    return Math.min(orbits.has(MEDIUM) || orbits.has(HIGH) ? 0.1 : 0.6, orbits.has(FAR) ? 0.0029 : 1,
+    const smaller = orbitShare / 0.84;                          // where a whole orbit has less room
+    return Math.min(orbits.has(MEDIUM) || orbits.has(HIGH) ? 0.1 * smaller : 0.6, orbits.has(FAR) ? 0.0029 * smaller : 1,
       picked && picked.group !== LOW ? Math.min(0.1, fit(picked) * 0.7) : 1);
   }
   function showLimits() {
@@ -111,7 +112,9 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
     for (const c of [canvas, $('earth')]) Object.assign(c, { width: Math.round(width * pixelRatio), height: Math.round(height * pixelRatio) });
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     const panelEnd = isWide() ? document.querySelector('.panel').getBoundingClientRect().right : null;
-    ({ radius: camera.radius, liveSpot, replaySpot, replayZoom } = placeEarth({ width, height, panelEnd }));
+    const before = orbitShare;
+    ({ radius: camera.radius, liveSpot, replaySpot, replayZoom, orbitShare } = placeEarth({ width, height, panelEnd }));
+    for (const zoom of ['zoom', 'zoomTo']) if (!replay && camera[zoom] < 0.5) camera[zoom] *= orbitShare / before;
     if (replay && !replay.free) {
       camera.zoomTo = replayZoom;
       if (!camera.flying) camera.zoom = replayZoom;
@@ -192,7 +195,7 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
     hits = [];
     if (mix.sky >= 0.01) {
       ({ hits, tip } = drawSky(ctx, { camera, width, height, minute: time.minute, opacity: mix.sky, satellites, strengths,
-        picked, hovered, positions, lapOf, moonLap: lapsNow().moon }));
+        picked, hovered, positions, lapOf, moonLap: lapsNow().moon, smaller: orbitShare / 0.84 }));
     }
     showTip(tip);
   }
@@ -280,7 +283,9 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
     failed = true;
     $('stage').classList.add('off');
     $('no-globe').hidden = false;
-    onFail(error.message);
+    const expected = error instanceof NoEarth;
+    onFail(expected ? error.message : "The globe couldn't be shown. Search, filters and details still work.");
+    if (!expected) throw error;                 // for the console
   });
 
   return {
@@ -297,7 +302,7 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
       waiting = picked !== null && positions.state(id) === 'waiting';
       if (!picked) {
         camera.goHome();
-        camera.zoomTo = orbits.size ? fits[Math.min(...orbits)] : 1;
+        camera.zoomTo = orbits.size ? fitsNow()[Math.min(...orbits)] : 1;
       } else if (positions.state(id) !== 'unknown') {
         const zoom = fit(picked);
         if (zoom < 1 || before < 1 || camera.zoomTo < 0.8) camera.zoomTo = zoom;
@@ -316,7 +321,7 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
       showLimits();
       dirty = true;
     },
-    fits,
+    get fits() { return fitsNow(); },
     get zoomTo() { return camera.zoomTo; },
     zoomAndFollow(zoom) {
       if (Math.abs(camera.zoomTo / zoom - 1) < 0.02 && following) return;

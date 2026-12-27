@@ -55,7 +55,7 @@ export function createHistory({ globe, details, timebar, live, positions, time }
   // --- dates ---
   function setRange(a, b, options) {
     replay.setRange(a, b, options);
-    details.chart.heights({ name: satellite.name, piece: replay.piece, from: replay.from, to: replay.to, marks: true,
+    details.chart.heights({ name: satellite.name, piece: replay.piece, from: replay.from, to: replay.to,
       text: `Average height, from tracking.${replay.piece.lifts.length ? ' Each mark on the bottom line is a lift.' : ''}`, replaying: true });
     from.value = isoDay(replay.from);
     to.value = isoDay(replay.to - 0.01);
@@ -129,6 +129,7 @@ export function createHistory({ globe, details, timebar, live, positions, time }
     sliderLabel: 'Date',
     tag: ['Real heights', true],
     end: { label: 'Done' },
+    get steps() { return [1, 30].map(days => days / (replay.to - replay.from)); },
     get running() { return replay.running; },
     get speed() { return replay.speed; },
     get progress() { return replay.progress; },

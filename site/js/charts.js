@@ -3,10 +3,14 @@
 import { svg, tag } from './dom.js';
 import { longDate, monthYear, shortDate } from './format.js';
 import { heightAt } from './heights.js';
+import { placeLabels } from './labels.js';
 
 const WIDTH = 390, TOP = 24, TALL = 56, FLOOR = 96;     // in the units of the drawing
 const TICKS = [['ISS', 417, 'below', 'start'], ['GPS', 20_190, 'below', 'middle'], ['TV satellites', 35_786, 'above', 'middle'],
   ['Moon', 384_400, 'below', 'middle'], ['Webb', 1.69e6, 'above', 'end']];
+
+// How wide a height is written, at the most: 14px digits, a point and " km".
+const widthOf = text => text.replace(/\D/g, '').length * 9 + (text.includes('.') ? 4 : 0) + 25;
 
 export function createChart(drawing, caption) {
   let marker = null;            // {show(day), hide()} once heights are drawn
@@ -42,25 +46,24 @@ export function createChart(drawing, caption) {
      * piece as cut() gives it.  from and to are the days at the ends of the axis, text the caption.
      * replaying: only what has been played so far is drawn in full, up to the day given to mark().
      */
-    heights({ name, piece, from, to, marks, text, replaying = false }) {
+    heights({ name, piece, from, to, text, replaying = false }) {
       const { t, h, lifts } = piece, most = Math.max(...h), least = Math.min(...h), extra = Math.max(0, 1 - (most - least)) / 2;
       const high = most + extra, low = least - extra, digits = high - low < 3 ? 1 : 0, right = most - least < 3 ? 316 : 330;
       const x = day => (day - from) / (to - from) * right, y = height => TOP + (high - height) / (high - low) * TALL;
       const km = height => `${height.toFixed(digits)} km`;
       const words = !replaying ? monthYear : to - from < 100 ? day => shortDate(day) : monthYear;
       const path = `M${t.map((day, i) => `${x(day).toFixed(1)} ${y(h[i]).toFixed(1)}`).join('L')}`;
-      const underFirst = h.filter((_, i) => x(t[i]) < x(t[0]) + 62).map(y), lastX = x(t.at(-1)), lastY = y(h.at(-1));
+      const labels = placeLabels(t.map((day, i) => [x(day), y(h[i])]), { widthOf: i => widthOf(km(h[i])), width: WIDTH, floor: 86 });
 
       const clip = svg('rect', { y: 0, width: 0, height: 118 });
       const line = svg('line', { y1: 16, y2: FLOOR }), dot = svg('circle', { r: 4 });
       const pointer = svg('g', { class: 'marker', visibility: 'hidden' }, line, dot);
       frame(118, `${name} height from ${longDate(t[0])} to ${longDate(t.at(-1))}, ${km(h[0])} to ${km(h.at(-1))}`,
         ...axis(from, to, right, words),
-        ...marks ? lifts.map(day => svg('path', { class: lifts.length > 50 ? 'lift many' : 'lift', d: `M${x(day).toFixed(1)} 89v7` })) : [],
+        ...lifts.map(day => svg('path', { class: lifts.length > 50 ? 'lift many' : 'lift', d: `M${x(day).toFixed(1)} 89v7` })),
         svg('path', { class: 'line', d: path }),
-        svg('circle', { class: 'dot', cx: lastX, cy: lastY, r: 3.5 }),
-        svg('text', { x: x(t[0]), y: Math.max(12, Math.min(...underFirst) - 9) }, km(h[0])),
-        svg('text', { class: 'latest', x: lastX + 9, y: lastY + 5 }, km(h.at(-1))),
+        svg('circle', { class: 'dot', cx: x(t.at(-1)), cy: y(h.at(-1)), r: 3.5 }),
+        ...labels.map(({ index, x: left, y: base }, i) => svg('text', { class: i ? 'height latest' : 'height', x: left, y: base }, km(h[index]))),
         svg('clipPath', { id: 'played' }, clip),
         svg('path', { class: 'line played', d: path, 'clip-path': 'url(#played)' }),
         pointer, svg('rect', { width: WIDTH, height: 100, fill: 'transparent' }));

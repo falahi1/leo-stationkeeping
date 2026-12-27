@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describe, expectHeights, heightCaption, heightStory, mayPlay, viewText } from '../js/describe.js';
+import { describe, expectHeights, heightCaption, heightStory, mayPlay, sourceNotes, viewText } from '../js/describe.js';
 import { dayFromIso } from '../js/format.js';
 import { cut, heightAt } from '../js/heights.js';
 import { prepare } from '../js/satellites.js';
@@ -105,6 +105,11 @@ test('what the lines on the globe mean', () => {
   assert.match(viewText(one({ name: 'GPS 11', orbit: orbit(2.0056, 0.01, 55) }), true), /^The line is the path GPS 11 follows/);
 });
 
+test('where the facts come from: two owners are not the ones in Space-Track', () => {
+  assert.deepEqual(sourceNotes(nusat), [['Real', 'Launch and owner, from the catalogue.'], ['Calculated', 'The rest, from its published orbit.']]);
+  for (const id of ['25544', '50463']) assert.match(sourceNotes({ id })[0][1], /^Launch, from the catalogue\. Owner, /);
+});
+
 // --- what the last 12 months say ---
 
 const history = (points, lifts = []) => ({ t: points.map(p => p[0]), h: points.map(p => p[1]), lifts: lifts.map(t => [t, 400, 402, 1.1]) });
@@ -124,13 +129,43 @@ test('holding its height, never sinking by less than nothing', () => {
 
 test('lifts', () => {
   const sinking = [[-552, 430], [-4.2, 425], [359.9, 417]];
-  assert.equal(story(history(sinking, [-300, 20, 60, 200])).say, 'Drifts lower, then gets lifted back up. Tracking shows 3 lifts over the last 12 months.');
+  assert.equal(story(history([[-552, 430], [-4.2, 425], [359.9, 424.6]], [-300, 20, 60, 200])).say, 'Drifts lower, then gets lifted back up. Tracking shows 3 lifts over the last 12 months.');
   assert.equal(story(history(sinking, [-300, 20, 60, 200])).lifts, 3);
   assert.equal(story(history(sinking, [165])).say, "Lifted once, in June. Overall it's 8 km lower over the last 12 months, about 22 m a day on average.");
   assert.equal(story(history(sinking, [165, 230])).say, "Lifted twice, in June and August. Overall it's 8 km lower over the last 12 months, about 22 m a day on average.");
   assert.equal(story(history([[-4.2, 425], [359.9, 428]], [165])).say, '3 km higher than 12 months ago, after a lift in June.');
   assert.equal(story(history([[-4.2, 425], [359.9, 428]], [165, 170])).say, '3 km higher than 12 months ago, after lifts in June.');
   assert.equal(story(history([[-4.2, 425], [359.9, 428]])).say, '3 km higher than 12 months ago.');
+});
+
+test('several lifts, but not back to where it was', () => {
+  assert.equal(story(history([[-4.2, 490], [359.9, 479]], [20, 60, 90])).say, 'Lifted 3 times over the last 12 months, but 11 km lower overall.');
+  assert.equal(story(history([[-4.2, 479], [359.9, 490]], [20, 60, 90])).say, 'Lifted 3 times over the last 12 months, and 11 km higher overall.');
+});
+
+test('steady means the whole time, not only the first and last day', () => {
+  const dip = [[-4.2, 789], [20, 784.4], [21, 788.8], [359.9, 789]];
+  assert.equal(story(history(dip, [20.5, 28])).say, "Its height changed by 5 km over the last 12 months, but it's back where it was. Lifted twice, in January.");
+  assert.equal(story(history(dip, [20.5])).say, "Its height changed by 5 km over the last 12 months, but it's back where it was. Lifted once, in January.");
+  assert.equal(story(history(dip)).say, "Its height changed by 5 km over the last 12 months, but it's back where it was.");
+});
+
+test('a small lift of a steady satellite is mentioned', () => {
+  const small = [[-4.2, 827], [133, 826.87], [134, 827.03], [359.9, 826.9]];
+  assert.equal(story(history(small, [133])).say, 'Holding steady: its height has changed by less than 1 km over the last 12 months, with one lift, in May.');
+  assert.equal(story(history(small, [133, 170])).say, 'Holding steady: its height has changed by less than 1 km over the last 12 months, with two lifts, in May and June.');
+});
+
+test('a short history is judged by its rate', () => {
+  assert.equal(story(history([[323.9, 500], [359.9, 499.31]])).say, 'Drifting slowly lower: 690 m since November, about 19 m a day on average.');
+  assert.equal(story(history([[323.9, 500], [359.9, 500.5]])).say, '500 m higher than in November.');
+  assert.equal(story(history([[340, 500], [359.9, 500.06]])).say, 'Tracked only since December. Its height has changed by less than 100 m so far.');
+  assert.equal(story(history([[340, 500], [359.9, 499.94]])).say, 'Tracked only since December. Its height has changed by less than 100 m so far.');
+  assert.equal(story(history([[340, 500], [359.9, 500.01]])).say, 'Holding steady: its height has changed by less than 1 km since December.');
+});
+
+test('a drop thin air does not explain still tells of its lifts', () => {
+  assert.match(story(history([[-4.2, 500], [359.9, 476]], [20]), { reason: 'odd' }).say, /^Lifted once, in January/);
 });
 
 test('a satellite launched this year counts from when its tracking starts', () => {
@@ -148,7 +183,6 @@ test('the chart covers 12 months up to the build, and marks the lifts', () => {
   assert.ok(Math.abs(s.from - (BUILT - 365)) < 1e-9 && s.to === BUILT);
   assert.deepEqual(s.piece.lifts, [20, 60, 200]);
   assert.ok(Math.abs(s.piece.t[0] - s.from) < 1e-9 && s.piece.h.at(-1) === 417);
-  assert.equal(s.marks, true);
 });
 
 test('the caption names the last confirmed height when it is over two days old', () => {

@@ -74,13 +74,60 @@ test('if no new window can be had, Live ends and the rest goes round', () => {
 });
 
 test('stops smoothly when paused or held, but never holds real time', () => {
-  const { time } = setUp();
+  const { time, clock } = setUp();
   for (let i = 0; i < 200; i++) time.advance(16, { held: true });
   const minute = time.minute;
   time.advance(1000, { held: true });
   assert.equal(time.minute, minute);
   time.goLive();
-  for (let i = 0; i < 200; i++) time.advance(16, { held: true });
+  clock.ms += MINUTE;
   time.advance(MINUTE, { held: true });
-  assert.ok(time.minute >= 0.99);
+  assert.equal(time.minute, 1);
+});
+
+test('Live keeps to the clock, whatever frames are missed', () => {
+  const { time, clock } = setUp();
+  time.goLive();
+  clock.ms += 75 * 1000;                                // scrolled away, or a replay: nothing is advanced
+  assert.deepEqual([time.minute, time.live], [1.25, true]);
+  assert.equal(time.advance(16), null);
+  assert.deepEqual([time.minute, time.ms, time.live], [1.25, clock.ms, true]);
+  clock.ms += 60 * MINUTE;                              // asleep
+  time.advance(16);
+  assert.equal(time.ms, clock.ms);
+  clock.ms -= 0.5 * MINUTE;                             // the clock is put right
+  time.advance(16);
+  assert.deepEqual([time.ms, time.live], [clock.ms, true]);
+  clock.ms = START - MINUTE;
+  time.advance(16);
+  assert.deepEqual([time.minute, time.live], [0, true]);
+  clock.ms = START + 1500 * MINUTE;                     // past the end
+  assert.deepEqual([time.minute, time.advance(16), time.live], [1439, 'over', true]);
+  time.setWindow(clock.ms);
+  clock.ms += MINUTE;
+  assert.deepEqual([time.minute, time.advance(16), time.live], [1, null, true]);
+});
+
+test('pausing, another speed or the slider ends Live', () => {
+  for (const end of [time => { time.running = false; }, time => { time.speed = 10; }, time => time.seek(700)]) {
+    const { time, clock } = setUp();
+    time.goLive();
+    clock.ms += 5 * MINUTE;
+    const before = time.minute;
+    end(time);
+    assert.equal(time.live, false);
+    if (time.minute !== 700) assert.equal(time.minute, before, 'it stays where it was');
+    clock.ms += 5 * MINUTE;
+    time.running = true;
+    time.speed = 1;
+    assert.equal(time.live, false);
+  }
+});
+
+test('Live that can go no further ends', () => {
+  const { time, clock } = setUp();
+  time.goLive();
+  time.renewable = false;
+  clock.ms += 1500 * MINUTE;
+  assert.deepEqual([time.advance(16), time.minute, time.live], ['lap', 0, false]);
 });

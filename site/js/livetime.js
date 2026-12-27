@@ -5,22 +5,33 @@ const MINUTE_MS = 60_000;
 export const SPEEDS = [[1, '1×'], [10, '10×'], [60, '60×'], [300, '300×']];
 
 export class LiveTime {
-  minute = 0;
-  speed = 60;
   renewable = true;             // whether a new 24 hours can be had when these are over
+  #minute = 0;
+  #running = false;
+  #speed = 60;
+  #live = false;                // kept to the clock, so frames that are missed don't matter
   #rate = 0;                    // 0 to 1: eases in and out of pauses
   #speedBefore = 60;
 
   constructor({ startMs, running, now = () => Date.now() }) {
-    Object.assign(this, { startMs, running, now });
+    Object.assign(this, { startMs, now, running });
   }
+
+  get minute() { return this.#live ? Math.min(LAST_MIN, this.nowMinute) : this.#minute; }
+  set minute(minute) { this.#minute = minute; this.#live = false; }
+  get running() { return this.#running; }
+  set running(running) { if (!running) this.#leaveLive(); this.#running = running; }
+  get speed() { return this.#speed; }
+  set speed(speed) { if (speed !== 1) this.#leaveLive(); this.#speed = speed; }
 
   get ms() { return this.startMs + this.minute * MINUTE_MS; }
   get nowMinute() { return Math.max(0, (this.now() - this.startMs) / MINUTE_MS); }
   get over() { return this.nowMinute >= LAST_MIN; }
-  get live() { return this.running && this.speed === 1 && Math.abs(this.minute - this.nowMinute) < 0.6; }
+  get live() { return this.#live; }
   get canGoLive() { return this.renewable || !this.over; }
-  get moving() { return this.#rate > 0; }
+  get moving() { return this.#live || this.#rate > 0; }
+
+  #leaveLive() { this.minute = this.minute; }           // stays where it was
 
   /**
    * Move on by some real time.  Gives 'lap' on going back to the start, 'over' when a new 24 hours
@@ -31,10 +42,10 @@ export class LiveTime {
     this.#rate += (wanted - this.#rate) * (1 - Math.exp(-Math.min(realMs, 50) / 160));
     if (this.#rate < 0.002) this.#rate = 0;
     if (wanted && this.#rate > 0.998) this.#rate = 1;
-    this.minute += realMs / MINUTE_MS * this.speed * this.#rate;
+    if (!this.#live) this.minute += realMs / MINUTE_MS * this.speed * this.#rate;
     if (this.minute < LAST_MIN) return null;
     if (this.over && this.renewable) {
-      this.minute = LAST_MIN;
+      if (!this.#live) this.minute = LAST_MIN;
       return 'over';
     }
     this.minute = 0;
@@ -51,13 +62,14 @@ export class LiveTime {
     if (this.speed !== 1) this.#speedBefore = this.speed;
     this.speed = 1;
     this.running = true;
-    this.minute = Math.min(LAST_MIN, this.nowMinute);
+    this.#live = true;
     return this.over && this.renewable ? 'over' : null;
   }
 
   /** Begin the 24 hours from startMs, at the present if it was at real speed. */
   setWindow(startMs) {
     this.startMs = startMs;
+    if (this.#live) return;
     this.minute = this.speed === 1 ? Math.min(LAST_MIN, this.nowMinute) : 0;
   }
 }

@@ -7,7 +7,7 @@ export const WEBB_KM = 1.5e6;           // about how far Webb is when its positi
 
 // The catalogue lists the ISS under Russia, for its first module, and James Webb under ESA, which
 // launched it.  These are the owners CelesTrak's catalogue gives.
-const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US' };
+export const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US' };
 
 /**
  * One entry per satellite, in the order given: its fields in satellites.json, and
@@ -39,8 +39,8 @@ export function prepare({ satellites, forecasts }) {
   });
 }
 
-/** The zoom at which its whole orbit fits.  Low orbits all fit at 1. */
-export const fitZoom = ({ group, reachKm }, distanceKm = reachKm) => group === LOW ? 1 : 0.84 * EARTH_KM / distanceKm;
+/** The zoom at which its whole orbit fits: it then reaches share Earth radii at zoom 1.  Low orbits all fit at 1. */
+export const fitZoom = ({ group, reachKm }, { share = 0.84, distanceKm = reachKm } = {}) => group === LOW ? 1 : share * EARTH_KM / distanceKm;
 
 const number = value => value === null || value === undefined || value === '' || isNaN(value) ? null : Number(value);
 

@@ -61,15 +61,18 @@ void main() {
 
 const UNIFORMS = ['centre', 'radius', 'east', 'north', 'up', 'sun', 'dayMap', 'nightMap'];
 
+/** Why there is no globe, in words for the visitor. */
+export class NoEarth extends Error {}
+
 /**
  * Loads the maps and gives {draw(camera, sun, pixelRatio)}, sun being [lat, lon].
- * Fails with a message for the visitor if this browser or the network can't do it.
+ * Fails with NoEarth if this browser or the network can't do it.
  */
 export async function createEarth(canvas) {
   const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
-  if (!gl) throw new Error("The globe needs WebGL, which this browser doesn't have or has turned off. Search, filters and details still work.");
+  if (!gl) throw new NoEarth("The globe needs WebGL, which this browser doesn't have or has turned off. Search, filters and details still work.");
   const images = await Promise.all(['day', 'night'].map(loadImage)).catch(() => {
-    throw new Error("The pictures of the Earth couldn't be loaded, so there is no globe. Search, filters and details still work.");
+    throw new NoEarth("The pictures of the Earth couldn't be loaded, so there is no globe. Search, filters and details still work.");
   });
 
   let at = setUp(gl, images);
@@ -106,7 +109,7 @@ function setUp(gl, images) {
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    throw new Error("The globe can't be drawn by this browser. Search, filters and details still work.");
+    throw new NoEarth("The globe can't be drawn by this browser. Search, filters and details still work.");
   }
   gl.useProgram(program);
   const at = Object.fromEntries(UNIFORMS.map(name => [name, gl.getUniformLocation(program, name)]));

@@ -46,7 +46,7 @@ export const labelFont = big => `${big ? '600 17px' : '500 14.5px'} ${FONT}`;
 /**
  * view: {camera, width, height, minute, opacity, satellites, strengths, picked, hovered, positions,
  * lapOf(satellite), moonLap}.  strengths[i] is how far satellite i has faded in; picked is a satellite
- * or null; hovered an id or null.  Gives {hits: [{x, y, id}], tip}: what can be clicked, and where the hovered one is.
+ * or null; hovered an id or null; smaller is under 1 where whole orbits are drawn smaller to fit.  Gives {hits: [{x, y, id}], tip}: what can be clicked, and where the hovered one is.
  */
 export function drawSky(ctx, view) {
   const { camera, minute, opacity, satellites, strengths, picked, hovered, positions } = view, { zoom } = camera;
@@ -80,7 +80,7 @@ export function drawSky(ctx, view) {
   let tip = null;
   satellites.forEach((s, i) => {
     if (s === picked || strengths[i] < 0.02) return;
-    const strength = strengths[i] * strengthAt(zoom, s);
+    const strength = strengths[i] * strengthAt(zoom, s, view.smaller);
     if (strength < 0.02) return;
     const p = at(s.id), spot = p && camera.project(p);
     if (!spot?.seen || spot.x < 0 || spot.y < 0 || spot.x > view.width || spot.y > view.height) return;
@@ -129,9 +129,9 @@ export function drawSky(ctx, view) {
 }
 
 // Higher satellites come in as the view goes out.  All but Webb go again when they would be one blob.
-function strengthAt(zoom, { id, group }) {
+function strengthAt(zoom, { id, group }, smaller) {
   const near = group === LOW ? 1 : clamp((0.5 - zoom) / 0.2, 0, 1);
-  const far = id === WEBB ? 1 : group === FAR ? clamp((zoom - 0.008) / 0.01, 0, 1) : clamp((zoom - 0.02) / 0.03, 0, 1);
+  const far = id === WEBB ? 1 : group === FAR ? clamp((zoom / smaller - 0.008) / 0.01, 0, 1) : clamp((zoom / smaller - 0.02) / 0.03, 0, 1);
   return near * far;
 }
 

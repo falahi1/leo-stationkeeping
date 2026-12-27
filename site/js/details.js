@@ -1,6 +1,6 @@
 // The card about the picked satellite.
 import { createChart } from './charts.js';
-import { describe, expectHeights, heightCaption, heightStory, mayPlay, whereabouts } from './describe.js';
+import { describe, expectHeights, heightCaption, heightStory, mayPlay, sourceNotes, whereabouts } from './describe.js';
 import { $, el, setText, still, tag } from './dom.js';
 import { msToDay } from './format.js';
 import { WEBB } from './satellites.js';
@@ -21,7 +21,7 @@ export function createDetails({ built, forecasts, heights, placeOf, onHistory })
     setText($('kind'), card.kind);
     setText($('about'), card.about);
     $('facts').replaceChildren(...card.facts.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
-    $('facts-label').replaceChildren(tag('Real'), ' Launch and owner, from the catalogue. ', tag('Calculated'), ' The rest, from its published orbit.');
+    $('facts-label').replaceChildren(...sourceNotes(sat).flatMap(([label, words]) => [tag(label), ` ${words} `]));
     if (card.say !== null) setText($('say'), card.say);
     if (card.scale) chart.distance(card.scale, `${sat.name} is ${whereabouts(sat, place?.km) || 'far out'}, on a scale from the space station to James Webb`);
   }
@@ -29,7 +29,7 @@ export function createDetails({ built, forecasts, heights, placeOf, onHistory })
   function drawYear() {
     const { reason } = forecasts[shown.id] ?? {}, story = heightStory(history, { builtDay, reason });
     setText($('say'), story.say);
-    chart.heights({ ...story, name: shown.name, text: captionOf(shown, story.marks ? story.lifts : 0, history.t.at(-1)) });
+    chart.heights({ ...story, name: shown.name, text: captionOf(shown, story.lifts, history.t.at(-1)) });
   }
   const captionOf = (sat, lifts, lastDay) => heightCaption({ lastDay, lifts, today: msToDay(Date.now()) });
 

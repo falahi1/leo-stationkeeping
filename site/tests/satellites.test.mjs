@@ -43,7 +43,9 @@ test('the zoom that fits a whole orbit', () => {
   assert.equal(fitZoom(low), 1);
   near(fitZoom(tv), 0.84 * 6378.137 / 42164, 1e-3);
   near(fitZoom(webb), 0.84 * 6378.137 / 1.5e6, 1e-4);
-  near(fitZoom(webb, 1.7e6), 0.84 * 6378.137 / 1.7e6, 1e-5);
+  near(fitZoom(webb, { distanceKm: 1.7e6 }), 0.84 * 6378.137 / 1.7e6, 1e-5);
+  near(fitZoom(tv, { share: 0.5 }), 0.5 * 6378.137 / 42164, 1e-3);
+  assert.equal(fitZoom(low, { share: 0.5 }), 1);
 });
 
 test('fields that are missing do not turn into NaN', () => {
