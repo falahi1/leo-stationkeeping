@@ -29,8 +29,13 @@ class Client:
 
     def latest(self, ids) -> list[dict]:
         """Current orbit of each satellite.  Satellites with no public orbit are absent."""
-        return [r for group in _groups(ids, IDS_PER_REQUEST)
-                for r in self._query(f"gp/NORAD_CAT_ID/{group}")]
+        records = []
+        for group in _groups(ids, IDS_PER_REQUEST):
+            found = self._query(f"gp/NORAD_CAT_ID/{group}")
+            if not found:       # a history may be empty, a whole group of current orbits not
+                raise SpaceTrackError("Space-Track sent no orbits for a group of satellites")
+            records += found
+        return records
 
     def history(self, ids, start: date, end: date) -> list[dict]:
         """Every published orbit from start to end."""

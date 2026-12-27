@@ -2,6 +2,8 @@
 
 import json
 import os
+import shlex
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,10 +13,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import collect, store
+from orbitkeeper import collect, seed, store
 from orbitkeeper.spacetrack import Client, SpaceTrackError
 
 NOW = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+IDS = [int(s["id"]) for s in seed.read_satellites()]
 
 
 def orbit(sat_id, epoch="2026-12-27T06:00:00", **changed):
@@ -153,23 +156,43 @@ def run_main(folder, service):
     return collect.main(["--data", str(folder)], client=client)
 
 
-@pytest.mark.parametrize("service", [
-    Service(login="Login Failed"),
-    Service(),                                              # no records
-    Service(records=json.dumps([{"NORAD_CAT_ID": "25544"}])),
+@pytest.mark.parametrize("service, reason", [
+    (Service(login="Login Failed"), "refused the login"),
+    (Service(), "no orbits"),
+    (Service(records=json.dumps([{"NORAD_CAT_ID": str(i)} for i in IDS])), "bad record"),
 ])
-def test_command_line_failure_is_short_and_keeps_the_login_out(tmp_path, capsys, service):
+def test_command_line_failure_is_short_and_keeps_the_login_out(tmp_path, capsys, service, reason):
     before = contents(stored(tmp_path))
     assert run_main(tmp_path, service) == 1
     out, err = capsys.readouterr()
-    assert err.startswith("Stopped: ") and len(err.splitlines()) == 1
+    assert err.startswith("Stopped: ") and len(err.splitlines()) == 1 and reason in err
     assert "s3cret" not in out + err and "someone" not in out + err
+    assert contents(tmp_path) == before
+
+
+class SecondGroupEmpty(Service):
+    """Answers every request for current orbits but the second."""
+
+    requests = 0
+
+    def get(self, url, timeout):
+        self.requests += 1
+        return Reply("[]" if self.requests == 2 else json.dumps([orbit(25544)]))
+
+
+def test_one_empty_group_of_three_is_a_failure(tmp_path, capsys):
+    before = contents(stored(tmp_path))
+    service = SecondGroupEmpty()
+    assert run_main(tmp_path, service) == 1
+    assert service.requests == 2                # it stops at the empty reply
+    assert capsys.readouterr().err.startswith("Stopped: ")
     assert contents(tmp_path) == before
 
 
 def test_command_line_success(tmp_path, capsys):
     stored(tmp_path)
-    assert run_main(tmp_path, Service(records=json.dumps([orbit(25544)]))) == 0
+    records = [orbit(i) for i in IDS if i != 20580]        # so one history gains a row
+    assert run_main(tmp_path, Service(records=json.dumps(records))) == 0
     assert "1 new history rows" in capsys.readouterr().out
     assert all(b"s3cret" not in data and b"someone" not in data
                for data in contents(tmp_path).values() if data is not None)
@@ -180,3 +203,20 @@ def test_command_line_without_a_login_says_so(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SPACETRACK_PASS", raising=False)
     assert collect.main(["--data", str(tmp_path)]) == 1
     assert "SPACETRACK_USER" in capsys.readouterr().err
+
+
+def test_temporary_files_and_folders_are_not_committed(tmp_path):
+    workflow = (ROOT / ".github" / "workflows" / "site.yml").read_text(encoding="utf-8")
+    add = next(line.strip() for line in workflow.splitlines() if line.strip().startswith("git add"))
+    kept = ["history/1.csv", "latest.json"]
+    left_over = ["latest.json.tmp", "history/2.csv.tmp",
+                 "tmpab.tmp/latest.json", "tmpab.tmp/history/1.csv",       # at the top
+                 "history/tmpcd.tmp/1.csv"]                                # and below
+    for name in kept + left_over:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x")
+    for command in ("git init -q", add):
+        subprocess.run(shlex.split(command, comments=True), cwd=tmp_path, check=True)
+    listed = subprocess.run(["git", "ls-files"], cwd=tmp_path, check=True,
+                            capture_output=True, text=True).stdout.split()
+    assert listed == kept

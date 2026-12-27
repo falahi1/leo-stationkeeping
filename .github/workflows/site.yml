@@ -50,7 +50,7 @@ jobs:
       - name: Commit the new data          # skipped if anything above failed
         working-directory: data-branch
         run: |
-          git add -A -- . ':!*.tmp'
+          git add -A -- . ':!*.tmp' ':!*.tmp/**'
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
