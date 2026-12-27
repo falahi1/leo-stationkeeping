@@ -35,19 +35,34 @@ class Reply:
 
 
 class Session:
-    """Horizons answers with the fixtures, or with what replies says.  The Sun files fail."""
+    """Horizons answers what is asked, or what replies says for a body.  The Sun files fail."""
 
-    def __init__(self, replies=REPLIES):
-        self.headers, self.asked, self.replies = {}, [], replies
+    def __init__(self, replies=None):
+        self.headers, self.asked, self.replies = {}, [], replies or {}
 
     def get(self, url, params=None, timeout=None):
         if params is None:
             raise requests.ConnectionError("offline")
         self.asked.append(params)
-        reply = self.replies[params["COMMAND"].strip("'")]
+        reply = self.replies.get(params["COMMAND"].strip("'"), horizons)
         if isinstance(reply, Exception):
             raise reply
-        return reply if isinstance(reply, Reply) else Reply(reply)
+        return reply if isinstance(reply, Reply) else Reply(reply(params))
+
+
+def horizons(params, change=lambda rows: rows):
+    """The real reply for this body, with rows for the times asked for."""
+    reply = json.loads(REPLIES[params["COMMAND"].strip("'")])
+    head, rest = reply["result"].split("$$SOE")
+    rows, tail = rest.split("$$EOE")
+    places = [line.split(",")[2:5] for line in rows.strip().splitlines()]
+    start, stop = (datetime.fromisoformat(params[k].strip("'")) for k in ("START_TIME", "STOP_TIME"))
+    step_h = int(params["STEP_SIZE"].strip("'h"))
+    hours = range(0, int((stop - start).total_seconds() / 3600) + 1, step_h)
+    first = 2461041.5 + (start - store.ORIGIN).total_seconds() / 86400
+    rows = change([[f"{first + h / 24:.9f}", " A.D.", *places[n % len(places)]] for n, h in enumerate(hours)])
+    return json.dumps({"result": f"{head}$$SOE\n" + "\n".join(",".join(row) for row in rows)
+                                 + f"\n$$EOE{tail}"})
 
 
 def read(path):
@@ -57,9 +72,12 @@ def read(path):
 
 
 def small_data(folder, *extra):
-    """A data folder with no histories, and extra records in latest.json."""
+    """A data folder with one history, too short to forecast, and extra records in latest.json."""
     shutil.copytree(FIXTURES / "sun", folder / "sun")
     shutil.copy(FIXTURES / "catalogue.json", folder)
+    (folder / "history").mkdir()
+    rows = (FIXTURES / "history" / "60500.csv").read_text().splitlines()
+    store.history_path(folder, "60500").write_text("\n".join([store.HEADER] + rows[-120:]))
     orbits = read(FIXTURES / "latest.json")["orbits"] + list(extra)
     (folder / "latest.json").write_text(json.dumps({"retrieved_utc": "", "orbits": orbits}))
     return folder
@@ -72,6 +90,27 @@ def orbit(sat_id, **changes):
 
 def by_id(out):
     return {s["id"]: s for s in read(out / "satellites.json")["satellites"]}
+
+
+class NoPool:
+    """Stands in for the process pool, whose workers take seconds to start."""
+
+    def __init__(self, workers):
+        self.map = lambda work, jobs, chunksize: [work(job) for job in jobs]
+
+    __enter__ = lambda self: self
+    __exit__ = lambda self, *error: None
+
+
+@pytest.fixture(autouse=True)
+def pool(request, monkeypatch):
+    if "real_pool" not in request.fixturenames:
+        monkeypatch.setattr(build, "Pool", NoPool)
+
+
+@pytest.fixture
+def real_pool():
+    pass
 
 
 @pytest.fixture(scope="module")
@@ -140,7 +179,7 @@ def test_nusat26(site):
 def test_james_webb_is_placed_from_far_json(site):
     webb = by_id(site)[WEBB]
     assert webb["orbit"] is None and webb["far"] == "webb" and webb["launched"] == "2021-12-25"
-    assert len(read(site / "far.json")["webb"]["km"]) == 4
+    assert len(read(site / "far.json")["webb"]["km"]) == 26
 
 
 # --- which orbits are used ---
@@ -155,7 +194,7 @@ def test_bad_records_are_left_out_and_the_newest_of_two_wins(tmp_path):
                       orbit("55048", EPOCH="2027-03-01T00:00:00"),
                       {k: v for k, v in orbit("56201").items() if k != "NORAD_CAT_ID"},
                       None, "56201", ["56201"], 5)
-    build.build(data, tmp_path / "out", NOW, Session(), workers=1)
+    build.build(data, tmp_path / "out", NOW, Session())
     satellites = by_id(tmp_path / "out")
     assert satellites["48859"]["orbit"]["REV_AT_EPOCH"] == "2"
     assert satellites["60133"]["orbit"] == orbit("60133")
@@ -166,10 +205,10 @@ def test_bad_records_are_left_out_and_the_newest_of_two_wins(tmp_path):
 
 def test_no_current_orbits_at_all_is_an_error_that_keeps_the_old_site(tmp_path):
     data = small_data(tmp_path / "data")
-    build.build(data, tmp_path / "out", NOW, Session(), workers=1)
+    build.build(data, tmp_path / "out", NOW, Session())
     before = {p.name: p.read_bytes() for p in (tmp_path / "out").glob("*.json")}
     with pytest.raises(build.BuildError, match="14 days"):
-        build.build(data, tmp_path / "out", NOW + timedelta(days=30), Session(), workers=1)
+        build.build(data, tmp_path / "out", NOW + timedelta(days=30), Session())
     assert {p.name: p.read_bytes() for p in (tmp_path / "out").glob("*.json")} == before
 
 
@@ -180,7 +219,6 @@ FRESH = [r["NORAD_CAT_ID"] for r in read(FIXTURES / "latest.json")["orbits"]
 
 
 def damage(data, sat_ids):
-    (data / "history").mkdir(exist_ok=True)
     for i in sat_ids:
         store.history_path(data, i).write_text(store.HEADER + "\n2026-12-0")
 
@@ -188,8 +226,7 @@ def damage(data, sat_ids):
 def test_a_damaged_history_costs_only_that_satellite(tmp_path, capsys):
     data, out = small_data(tmp_path / "data"), tmp_path / "out"
     damage(data, ["55048"])
-    shutil.copy(FIXTURES / "history" / "60500.csv", data / "history")
-    build.build(data, out, NOW, Session(), workers=1)
+    build.build(data, out, NOW, Session())
     [line] = [x for x in capsys.readouterr().err.splitlines() if "55048" in x]
     assert "ValueError" in line
     assert by_id(out)["55048"]["has_history"] is False and by_id(out)["55048"]["orbit"]
@@ -205,12 +242,71 @@ def test_a_solver_failure_costs_only_that_satellite(monkeypatch):
     assert "RuntimeError: step size became too small" in result
 
 
+class SunThatFails(sun.Sun):
+    def observed(self, t):
+        raise RuntimeError("step size became too small")
+
+
+def test_a_solver_failure_in_a_real_pool(tmp_path, monkeypatch, capsys, real_pool):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    shutil.copy(FIXTURES / "history" / f"{NUSAT26}.csv", data / "history")
+    monkeypatch.setattr(sun, "load", lambda folder: SunThatFails(*SUN))
+    build.build(data, out, NOW, Session(), workers=2)
+    assert f"{NUSAT26} is left without a history: RuntimeError" in capsys.readouterr().err
+    assert list(read(out / "forecasts.json")) == ["60500"]  # too short to need the solver
+
+
 @pytest.mark.filterwarnings("ignore:divide by zero")
-def test_a_history_that_is_not_numbers_is_a_failure(tmp_path):
+@pytest.mark.parametrize("rows, problem", [
+    ([], "no rows"), (["2024-06-28T00:00:00,nan"], "not a number"), (["2024-06-28T00:00:00,0"], "not a number"),
+    (["2024-06-29T00:00:00,15.2", "2024-06-28T00:00:00,15.2"], "backwards")])
+def test_a_history_that_cannot_be_right_is_a_failure(tmp_path, rows, problem):
     (tmp_path / "history").mkdir()
-    for bad in ("nan", "0"):
-        store.history_path(tmp_path, "1").write_text(f"{store.HEADER}\n2024-06-28T00:00:00,{bad}\n")
-        assert "ValueError" in build._study((tmp_path, "1", SUN))
+    store.history_path(tmp_path, "1").write_text("\n".join([store.HEADER, *rows]))
+    assert problem in build._study((tmp_path, "1", SUN))
+    store.history_path(tmp_path, "1").write_text("")
+    assert "no rows" in build._study((tmp_path, "1", SUN))
+
+
+def test_a_shuffled_history_does_not_hang(tmp_path):
+    (tmp_path / "history").mkdir()
+    rows = (FIXTURES / "history" / "60500.csv").read_text().splitlines()[1:]
+    np.random.default_rng(0).shuffle(rows)
+    store.history_path(tmp_path, "1").write_text("\n".join([store.HEADER, *rows]))
+    assert "backwards" in build._study((tmp_path, "1", SUN))
+
+
+def test_a_satellite_still_settling_is_not_a_failure(tmp_path):
+    (tmp_path / "history").mkdir()
+    store.history_path(tmp_path, "1").write_text(f"{store.HEADER}\n2026-12-20T00:00:00,15.2\n")
+    assert build._study((tmp_path, "1", SUN)) is None
+
+
+def test_a_missing_history_is_a_failure_unless_the_satellite_is_new(tmp_path, capsys):
+    data = small_data(tmp_path / "data")
+    catalogue = read(data / "catalogue.json")
+    for r in catalogue:
+        if r["NORAD_CAT_ID"] == "56201":
+            r["LAUNCH"] = "2026-12-01"
+    (data / "catalogue.json").write_text(json.dumps(catalogue))
+    build.build(data, tmp_path / "out", NOW, Session())
+    printed = capsys.readouterr().err
+    assert "55048 is left without a history: no history file" in printed
+    assert "56201" not in printed and CHANDRA not in printed        # Chandra isn't meant to have one
+
+
+@pytest.mark.parametrize("lost", ["emptied", "folder gone"])
+def test_no_usable_history_at_all_keeps_the_old_output(tmp_path, lost):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    build.build(data, out, NOW, Session())
+    before = {p.name: p.read_bytes() for p in out.glob("*.json")}
+    if lost == "emptied":
+        store.history_path(data, "60500").write_text(store.HEADER + "\n")
+    else:
+        shutil.rmtree(data / "history")
+    with pytest.raises(build.BuildError):                   # 8 failures, within what is put up with
+        build.build(data, out, NOW, Session())
+    assert {p.name: p.read_bytes() for p in out.glob("*.json")} == before
 
 
 def test_a_mistake_in_the_code_is_not_hidden(monkeypatch):
@@ -220,13 +316,15 @@ def test_a_mistake_in_the_code_is_not_hidden(monkeypatch):
 
 
 def test_too_many_failures_keep_the_old_output(tmp_path):
-    data, out = small_data(tmp_path / "data"), tmp_path / "out"
-    damage(data, FRESH[:10])
-    build.build(data, out, NOW, Session(), workers=1)       # ten are put up with
+    hubble = orbit("25544", NORAD_CAT_ID="20580", EPOCH="2026-12-27T05:00:00")
+    data, out = small_data(tmp_path / "data", hubble), tmp_path / "out"
+    damage(data, set(FRESH) - {"60500"})
+    shutil.copy(store.history_path(data, "60500"), store.history_path(data, "20580"))
+    build.build(data, out, NOW, Session())       # ten are put up with
     before = {p.name: p.read_bytes() for p in out.glob("*.json")}
-    damage(data, FRESH[:11])
+    damage(data, ["20580"])
     with pytest.raises(build.BuildError, match="11"):
-        build.build(data, out, NOW, Session(), workers=1)
+        build.build(data, out, NOW, Session())
     assert {p.name: p.read_bytes() for p in out.glob("*.json")} == before
     assert {p.name for p in tmp_path.iterdir()} == {"data", "out"}
 
@@ -239,8 +337,8 @@ def test_the_old_output_is_replaced_whole(tmp_path):
     (out / "heights" / "1.json").write_text("{}")
     (tmp_path / "out.tmp").mkdir()                          # left by a killed build
     (tmp_path / "out.tmp" / "junk.json").write_text("{}")
-    build.build(data, out, NOW, Session(), workers=1)
-    assert not list(out.glob("heights/*")) and not (out / "junk.json").exists()
+    build.build(data, out, NOW, Session())
+    assert [p.name for p in out.glob("heights/*")] == ["60500.json"] and not (out / "junk.json").exists()
     assert {p.name for p in tmp_path.iterdir()} == {"data", "out"}
 
 
@@ -253,8 +351,38 @@ def test_a_failure_part_way_keeps_the_old_output(tmp_path, monkeypatch):
         raise OSError("disk full")
     monkeypatch.setattr(build, "_sun_json", full)
     with pytest.raises(OSError):
-        build.build(data, out, NOW, Session(), workers=1)
+        build.build(data, out, NOW, Session())
     assert [p.name for p in out.iterdir()] == ["old.json"]
+
+
+def test_a_build_killed_between_the_renames_is_put_right_first(tmp_path):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    build.build(data, out, NOW, Session())
+    before = (out / "satellites.json").read_bytes()
+    out.rename(tmp_path / "out.old")
+    with pytest.raises(build.BuildError):                   # even if this build fails too
+        build.build(data, out, NOW + timedelta(days=30), Session())
+    assert (out / "satellites.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("held", ["out", "out.tmp"])
+def test_an_output_folder_in_use_gives_a_message_and_stays(tmp_path, monkeypatch, capsys, held):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    out.mkdir()
+    (out / "old.json").write_text("{}")
+    replace = build.os.replace
+
+    def replace_unless_held(a, b):
+        if Path(a).name == held:
+            raise PermissionError("in use")
+        replace(a, b)
+    monkeypatch.setattr(build.os, "replace", replace_unless_held)
+    monkeypatch.setattr(requests, "Session", Session)
+    monkeypatch.setattr(build, "MAX_AGE", timedelta(days=36500))    # main uses today's date
+    assert build.main(["--data", str(data), "--out", str(out)]) == 1
+    assert "in use" in capsys.readouterr().err
+    assert [p.name for p in out.iterdir()] == ["old.json"]
+    assert {p.name for p in tmp_path.iterdir()} == {"data", "out"}
 
 
 def test_no_sun_data_stops_with_a_message(tmp_path, monkeypatch, capsys):
@@ -310,7 +438,7 @@ def test_bad_newest_points_are_not_trusted(bad_km):
     t, h = tracked()
     good = h.copy()
     h[-len(bad_km):] += bad_km
-    clean_t, clean_h = build._without_strays(t, h)
+    clean_t, clean_h, _ = build._shown(t, h)
     assert set(clean_h) <= set(good) and clean_t[-1] >= t[-1 - len(bad_km)]
 
 
@@ -322,12 +450,50 @@ def test_bad_oldest_points_are_left_out(bad_km):            # FLOCK 4H-34's hist
     assert clean_t[0] == t[len(bad_km)] and clean_t.size == t.size - len(bad_km)
 
 
-def test_a_lift_is_believed_after_four_points():
-    t, h = tracked()
-    for points in (1, 2, 3, 4, 5, 6):
-        lifted = h.copy()
-        lifted[-points:] += 3
-        assert build._without_strays(t, lifted)[0][-1] == (t[-1] if points >= 4 else t[-1 - points])
+@pytest.mark.parametrize("step_days", [0.2, 0.25, 0.3, 0.6])
+@pytest.mark.parametrize("rise_km", [0.3, 0.6, 3])
+def test_a_lift_is_shown_and_listed_at_the_same_time(rise_km, step_days):
+    t, h = tracked(noise_km=0.003)
+    for points in range(1, 9):
+        after = t[-1] + step_days * np.arange(1, points + 1)
+        shown_t, shown_h, found = build._shown(
+            np.r_[t, after], np.r_[h, h[-1] + rise_km - 0.1 * (after - t[-1])])
+        assert len(found) == (shown_t[-1] > t[-1])
+        judged = points >= 4 and after[-1] - after[0] >= 1
+        assert shown_t[-1] == (after[-1] if judged else t[-1])
+    assert judged
+
+
+def test_a_climb_of_several_days_is_shown_once_it_is_over():
+    t, h = tracked(noise_km=0.003)
+    top = t[-20]
+    h += 0.6 * np.clip(t - (top - 3), 0, 3)
+    for end in range(t.size - 32, t.size + 1):
+        shown_t, _, found = build._shown(t[:end], h[:end])
+        assert len(found) == (shown_t[-1] >= top) and (found or shown_t[-1] <= top - 2.5)
+
+
+@pytest.mark.parametrize("sat_id", ["25544", "52184", "55048", "56201", "56966", "60500"])
+def test_real_lifts_replayed_point_by_point(sat_id, monkeypatch):
+    monkeypatch.setattr(decay, "fit_drag", lambda *args: "odd")     # only the heights matter here
+    t, h = store.load(FIXTURES, sat_id)
+    for lift in find_lifts(t, h)[-6:]:
+        first = np.searchsorted(t, lift.t)
+        for end in range(first + 1, min(first + 14, t.size)):
+            shown_t, shown_h, found = build._shown(t[max(0, end - 400):end], h[max(0, end - 400):end])
+            listed = any(x.t > lift.t - 1 for x in found)
+            assert listed or shown_t[-1] < lift.t
+            drop = build._forecast(shown_t, shown_h, found[-1].t if found else None, SUN)["drop_km_month"]
+            assert drop is None or drop > 0
+
+
+def test_a_look_ahead_skips_a_climb_that_was_under_way():
+    t, h = tracked(days=350, t0=0.0, B=0.01)
+    assert 90 in build._look_ahead(t, h, [], SUN)
+    h += np.clip(t - (t[-1] - 94), 0, 4)                    # from 94 to 90 days ago
+    [climb] = find_lifts(t, h)
+    assert climb.t < t[-1] - 91                             # its middle was over a day before
+    assert 90 not in build._look_ahead(t, h, [climb], SUN)
 
 
 def test_strays_stay_out_of_the_heights_and_lifts_stay_in():
@@ -335,9 +501,9 @@ def test_strays_stay_out_of_the_heights_and_lifts_stay_in():
     h[t > 300] += 3
     h[[100, 350, -1]] += 6
     found = find_lifts(t, h)
-    clean_t, clean_h = build._without_strays(t, h)
+    clean_t, clean_h, _ = build._shown(t, h)
     assert len(found) == 1 and clean_t.size == t.size - 3
-    d = json.loads(build._heights_json(clean_t, clean_h, found, found))
+    d = json.loads(build._heights_json(clean_t, clean_h, found, found)[0])
     i = np.searchsorted(d["t"], 300)
     assert d["t"][i] - d["t"][i - 1] < 0.32 and d["h"][i] - d["h"][i - 1] == pytest.approx(3, abs=0.06)
     assert max(np.diff(d["h"])) < 3.1
@@ -348,6 +514,7 @@ def test_the_mixed_up_rise_is_a_jump_but_not_a_lift(monkeypatch):
     h[t > 30.4] += 0.63
     h[t > 200] += 2                                         # a later lift on the same satellite
     monkeypatch.setattr(store, "load", lambda folder, sat_id: (t, h))
+    monkeypatch.setattr(store, "epochs", lambda folder, sat_id: list(t))
     mixed_up, other = build._study(("", "66680", SUN)), build._study(("", "66681", SUN))
     assert [x.t for x in mixed_up["lifts"]] == pytest.approx([200], abs=0.3)
     assert [x.t for x in other["lifts"]] == pytest.approx([30.4, 200], abs=0.3)
@@ -363,7 +530,7 @@ def test_the_mixed_up_rise_is_a_jump_but_not_a_lift(monkeypatch):
 def test_thinning_keeps_the_ends_and_the_shape():
     t, h = tracked(days=350, t0=0.0, noise_km=0.03)
     h[t > 200] += 2
-    d = json.loads(build._heights_json(t, h, find_lifts(t, h), []))
+    d = json.loads(build._heights_json(t, h, find_lifts(t, h), [])[0])
     assert len(d["t"]) < t.size / 2 and (np.diff(d["t"]) > 0).all()
     assert (d["t"][0], d["t"][-1]) == pytest.approx((t[0], t[-1]), abs=0.006)
     assert abs(np.interp(t, d["t"], d["h"]) - h).max() < build.THIN_KM[0] + 0.02     # and rounding
@@ -373,7 +540,7 @@ def test_points_published_together_never_share_a_time():
     t, h = tracked()
     t[200:204] = t[200] + 1e-8 * np.arange(4)
     h[200:204] += [0.2, -0.2, 0.2, -0.2]
-    d = json.loads(build._heights_json(t, h, [], []))
+    d = json.loads(build._heights_json(t, h, [], [])[0])
     assert (np.diff(d["t"]) > 0).all()
 
 
@@ -381,8 +548,17 @@ def test_a_noisy_history_with_many_lifts_still_fits():
     t = np.arange(-550, 360, 0.25)
     h = 500 - 0.05 * t + np.random.default_rng(0).normal(0, 0.08, t.size)
     found = [(x, 500.0, 501.0, 0.5) for x in range(-540, 350, 8)]
-    text = build._heights_json(t, h, found, found)
-    assert len(text) < 20_000
+    text, error_km = build._heights_json(t, h, found, found)
+    assert len(text) < 20_000 and error_km > 0.05
+
+
+def test_a_coarse_or_oversized_height_file_is_reported(capsys):
+    build._report_sizes({"1": {"heights": "x" * 100, "thinned_km": 0.05}})
+    assert capsys.readouterr().err == ""
+    build._report_sizes({"2": {"heights": "x" * 100, "thinned_km": 0.2},
+                         "3": {"heights": "x" * 30_000, "thinned_km": 0.8}})
+    coarse, big = capsys.readouterr().err.splitlines()
+    assert "2.json" in coarse and "0.2 km" in coarse and "3.json" in big and "30000" in big
 
 
 def test_short_says_why():
@@ -417,7 +593,8 @@ def test_look_ahead_uses_only_earlier_tracking(monkeypatch):
     monkeypatch.setattr(build.lifts, "find_lifts",
                         lambda t, h: searched.append(t) or find_lifts(t, h))
     result = build._look_ahead(t, h, [], SUN)
-    assert [x[-1] for x in searched if x.size] == pytest.approx([t[-1] - 90, t[-1] - 180], abs=0.31)
+    assert [x[-1] for x in searched if x.size] == pytest.approx(
+        [t[-1], t[-1] - 90, t[-1] - 180], abs=0.31)
     assert set(result) == {90, 180}                         # not enough tracking 365 days ago
     for r in result.values():
         assert r["model_km"] == pytest.approx(r["real_km"], rel=0.06)
@@ -452,31 +629,60 @@ def test_far_positions(tmp_path):
     d = far.load(tmp_path)
     assert d["retrieved_utc"] == "2026-12-27T18:00:00+00:00"
     assert d["moon"]["km"][0] == [-308100, 184291, 76081]
+    assert len(d["moon"]["t"]) == 169
     # 18:00:00 TDB is 17:58:50.816 UTC
     assert d["moon"]["t"][0] == pytest.approx(360.75 - 69.184 / 86400, abs=1e-6)
-    assert d["moon"]["t"][1] - d["moon"]["t"][0] == pytest.approx(2 / 24, abs=2e-6)
+    assert d["moon"]["t"][1] - d["moon"]["t"][0] == pytest.approx(4 / 24, abs=2e-6)
+
+
+def test_webb_is_covered_for_48_hours_whatever_the_minute(tmp_path):
+    now = NOW + timedelta(minutes=59, seconds=59)
+    assert far.fetch(tmp_path, Session(), now) == []
+    t = far.load(tmp_path)["webb"]["t"]
+    today = (now.replace(tzinfo=None) - store.ORIGIN).total_seconds() / 86400
+    assert t[0] <= today and t[-1] >= today + 2
+
+
+def rows_with(column, value, row=1):
+    def change(rows):
+        rows[row][column] = value
+        return rows
+    return change
+
+
+def all_rows(column, value):
+    return lambda rows: [row[:column] + [value(row[column])] + row[column + 1:] for row in rows]
 
 
 @pytest.mark.parametrize("bad", [
     requests.ConnectionError("down"), Reply("busy", 503), Reply("<html>"), Reply("[]"),
     Reply('{"error": "no such body"}'), Reply('{"result": "$$SOE\\n$$EOE"}'),
-    Reply(REPLIES["301"].split("$$EOE")[0] + '"}'), Reply(REPLIES["301"].replace("-3.08", "nan"))])
+    Reply(REPLIES["301"].split("$$EOE")[0] + '"}'), Reply('{"result": null}'), Reply('{"result": ["x"]}'),
+    Reply('{"result": 5}'), Reply("null"), Reply('"x"'),
+    lambda rows: rows[:2], lambda rows: rows[:-1], lambda rows: rows[::-1],
+    rows_with(0, "inf"), rows_with(0, "nan"), rows_with(2, "nan"), rows_with(2, "1e30"),
+    lambda rows: [rows[0], rows[1][:2], *rows[2:]], lambda rows: [row[:4] for row in rows],
+    all_rows(0, lambda t: str(float(t) - 3000)), all_rows(0, lambda t: str(float(t) + 1)),
+    lambda rows: [row[:2] + ["0", "0", "0"] for row in rows],
+    lambda rows: [row[:2] + ["6.8E+03", "0", "0"] for row in rows]])
 @pytest.mark.parametrize("body", ["-170", "301"])
 def test_a_horizons_failure_keeps_the_last_positions(tmp_path, body, bad):
+    if callable(bad):
+        change, bad = bad, lambda params: horizons(params, change)
     far.fetch(tmp_path, Session(), NOW)
     before = far.load(tmp_path)
-    assert len(far.fetch(tmp_path, Session({**REPLIES, body: bad}), NOW + timedelta(hours=6))) == 1
+    assert before["moon"] and len(far.fetch(tmp_path, Session({body: bad}), NOW + timedelta(hours=6))) == 1
     assert far.load(tmp_path) == before
 
 
 def test_the_site_reuses_the_last_positions_or_says_there_are_none(tmp_path):
     data = small_data(tmp_path / "data")
-    down = Session({"-170": requests.ConnectionError("down"), "301": REPLIES["301"]})
-    build.build(data, tmp_path / "out", NOW, down, workers=1)
+    down = Session({"-170": requests.ConnectionError("down")})
+    build.build(data, tmp_path / "out", NOW, down)
     assert read(tmp_path / "out" / "far.json") == {"retrieved_utc": None, "webb": None, "moon": None}
-    build.build(data, tmp_path / "out", NOW, Session(), workers=1)
+    build.build(data, tmp_path / "out", NOW, Session())
     good = read(tmp_path / "out" / "far.json")
-    build.build(data, tmp_path / "out", NOW + timedelta(hours=6), down, workers=1)
+    build.build(data, tmp_path / "out", NOW + timedelta(hours=6), down)
     assert read(tmp_path / "out" / "far.json") == good and good["webb"]
 
 

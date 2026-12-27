@@ -26,7 +26,7 @@ import math
 import os
 import shutil
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -53,6 +53,8 @@ NOT_LIFTS = [
 
 # Our choices.
 MAX_FAILED = 10         # satellites whose tracking can't be used, before the build gives up
+NEW_DAYS = 250          # a satellite launched longer ago than this should have a history.  Of the
+                        # 253, the slowest was first tracked 220 days after launch
 THIN_KM = 0.05, 0.1, 0.2, 0.4, 0.8      # height error allowed by thinning: the first that fits
 MAX_HEIGHTS_BYTES = 19_500              # the limit is 20 kB
 MONTH_DAYS = 30.44                      # as in the sketch
@@ -77,6 +79,7 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     A satellite whose tracking can't be used is reported and listed without a history.
     """
     data, out = Path(data), Path(out)
+    _restore(out)
     now = now or datetime.now(timezone.utc)
     for failure in sun.fetch(data, session, now) + far.fetch(data, session, now):
         print(failure, file=sys.stderr)
@@ -90,15 +93,9 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     if not orbits:
         raise BuildError(f"no orbit in latest.json is under {MAX_AGE.days} days old")
     satellites = [s for s in seed.read_satellites() if s["id"] in orbits or s["id"] == WEBB]
-    tracked = [s["id"] for s in satellites if store.history_path(data, s["id"]).exists()]
-    with Pool(workers) as pool:
-        results = pool.map(_study, [(data, i, f107) for i in tracked], chunksize=4)
-    failed = {i: r for i, r in zip(tracked, results) if isinstance(r, str)}
-    for i, error in failed.items():
-        print(f"{i} is left without a history: {error}", file=sys.stderr)
-    if len(failed) > MAX_FAILED:
-        raise BuildError(f"the tracking of {len(failed)} satellites can't be used")
-    studies = {i: r for i, r in zip(tracked, results) if r and i not in failed}
+    catalogue = {r["NORAD_CAT_ID"]: r
+                 for r in json.loads((data / "catalogue.json").read_text(encoding="utf-8"))}
+    studies = _studies(data, satellites, catalogue, f107, now, workers)
 
     new = out.with_name(out.name + ".tmp")
     shutil.rmtree(new, ignore_errors=True)
@@ -106,7 +103,7 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     for i, study in studies.items():
         store.write_text(new / "heights" / f"{i}.json", study["heights"])
     forecasts = {i: study["forecast"] for i, study in studies.items()}
-    files = {"satellites": _satellites_json(data, satellites, orbits, studies, now),
+    files = {"satellites": _satellites_json(satellites, catalogue, orbits, studies, now),
              "forecasts": forecasts,
              "sun": _sun_json(f107),
              "check": _check_json(satellites, studies),
@@ -122,18 +119,25 @@ def build(data, out, now=None, session=None, workers=None) -> str:
             f"{sum(lifted)} lifts on {len(lifted)}")
 
 
+def _restore(out):
+    """Bring back the old files if a build was killed half way through _swap."""
+    old = out.with_name(out.name + ".old")
+    if old.exists() and not out.exists():
+        os.replace(old, out)
+
+
 def _swap(new, out):
     """Put the folder new in place of out.  Neither Windows nor Linux can do it in one step."""
     old = out.with_name(out.name + ".old")
-    shutil.rmtree(old, ignore_errors=True)
-    if out.exists():
-        os.replace(out, old)
     try:
+        shutil.rmtree(old, ignore_errors=True)
+        if out.exists():
+            os.replace(out, old)
         os.replace(new, out)
-    except OSError:
-        if old.exists():
-            os.replace(old, out)
-        raise
+    except OSError as error:        # on Windows, a file in use is enough
+        _restore(out)
+        shutil.rmtree(new, ignore_errors=True)
+        raise BuildError(f"{out} can't be replaced, so it keeps the old files ({error})") from error
     shutil.rmtree(old, ignore_errors=True)
 
 
@@ -156,9 +160,7 @@ def _current_orbits(records, now) -> dict[str, dict]:
     return {i: r for i, (_, r) in newest.items()}
 
 
-def _satellites_json(data, satellites, orbits, studies, now):
-    catalogue = {r["NORAD_CAT_ID"]: r
-                 for r in json.loads((data / "catalogue.json").read_text(encoding="utf-8"))}
+def _satellites_json(satellites, catalogue, orbits, studies, now):
     this_year = (datetime(now.year, 1, 1) - store.ORIGIN).days
     rows = []
     for s in satellites:
@@ -178,8 +180,9 @@ def _satellites_json(data, satellites, orbits, studies, now):
 def _sun_json(f107):
     """observed: daily, from the start of the histories.  forecast: by month, for each case.
 
-    Read both with straight lines between the points.  After that, floor is the least
-    F10.7 in a forecast.  Density in kg/m3 at a height above mean_radius_km (not above
+    Read both with straight lines between the points, and hold the first or last value before
+    or after them, as np.interp does.  After that, floor is the least F10.7 in a forecast.
+    Density in kg/m3 at a height above mean_radius_km (not above
     6378.137 km), from the last row of table and of sun_scaling that starts at or below it
     (the first row, if none does):
 
@@ -222,27 +225,69 @@ def _summary(drops):
             "median_ratio": middle, "low_ratio": low, "high_ratio": high}
 
 
-# --- one satellite, in its own process ---
+# --- the tracking, satellite by satellite ---
+
+def _studies(data, satellites, catalogue, f107, now, workers) -> dict[str, dict]:
+    """What the tracking says of each satellite that has any.  Reports those it can't use."""
+    tracked, failed = [], {}
+    for s in satellites:
+        i = s["id"]
+        if store.history_path(data, i).exists():
+            tracked.append(i)
+        elif s["history"] == "1" and not _is_new(catalogue.get(i, {}).get("LAUNCH"), now):
+            failed[i] = "no history file"
+    with Pool(workers) as pool:
+        results = dict(zip(tracked, pool.map(_study, [(data, i, f107) for i in tracked], chunksize=4)))
+    failed |= {i: r for i, r in results.items() if isinstance(r, str)}
+    for i, error in failed.items():
+        print(f"{i} is left without a history: {error}", file=sys.stderr)
+    studies = {i: r for i, r in results.items() if isinstance(r, dict)}
+    if len(failed) > MAX_FAILED or not studies:
+        raise BuildError(f"the tracking of {len(failed)} satellites can't be used, "
+                         f"and that of {len(studies)} can")
+    _report_sizes(studies)
+    return studies
+
+
+def _report_sizes(studies):
+    """Say which height files are coarser than usual, or over the limit all the same."""
+    for i, study in studies.items():
+        size, error_km = len(study["heights"]), study["thinned_km"]
+        if size > MAX_HEIGHTS_BYTES:
+            print(f"heights/{i}.json is too big, {size} bytes", file=sys.stderr)
+        elif error_km > THIN_KM[0]:
+            print(f"heights/{i}.json is thinned to {error_km} km, not {THIN_KM[0]}", file=sys.stderr)
+
+
+def _is_new(launched, now) -> bool:
+    return bool(launched) and now.date() - date.fromisoformat(launched) <= timedelta(NEW_DAYS)
+
 
 def _study(job) -> dict | str | None:
     """What the tracking of one satellite says, what went wrong, or None if there is none to go on."""
     data, sat_id, f107 = job
     try:
+        epochs = store.epochs(data, sat_id)
+        if not epochs:
+            raise ValueError("no rows")
+        if any(later < earlier for earlier, later in zip(epochs, epochs[1:])):
+            raise ValueError("times go backwards")
         all_t, all_h = store.load(data, sat_id)
         if not np.isfinite(all_h).all():
             raise ValueError("a height is not a number")
     except (OSError, TypeError, ValueError) as error:       # a damaged file
         return f"{type(error).__name__}: {error}"
-    t, h = _without_strays(all_t, all_h)
-    if not t.size:
-        return None
-    found = lifts.find_lifts(all_t, all_h)
+    if not all_t.size:
+        return None                                         # new: the orbit is still settling
+    # Not in a try: an error here is a mistake in the code, and should be loud.
+    t, h, found = _shown(all_t, all_h)
     counted = [x for x in found if not any(sat_id == i and first <= x.t <= last
                                            for i, first, last in NOT_LIFTS)]
+    heights, thinned_km = _heights_json(t, h, found, counted)
     try:
         forecast = _forecast(t, h, found[-1].t if found else None, f107)
         B = forecast.get("B")
-        return {"lifts": counted, "heights": _heights_json(t, h, found, counted),
+        return {"lifts": counted, "heights": heights, "thinned_km": thinned_km,
                 "forecast": forecast,
                 "along_track": _along_track(t, h, found, B, f107) if B else None,
                 "look_ahead": _look_ahead(all_t, all_h, found, f107)}
@@ -250,11 +295,38 @@ def _study(job) -> dict | str | None:
         return f"{type(error).__name__}: {error}"
 
 
+def _shown(t, h) -> tuple[np.ndarray, np.ndarray, list]:
+    """The heights to go by, and the lifts in them.
+
+    Leaves out bad orbit fits, and everything after a rise that is too new for find_lifts to
+    judge.  So the newest point is never above a lift that isn't listed yet.
+    """
+    shown_t, shown_h = _without_new_rise(*_without_strays(t, h))
+    seen = t <= shown_t[-1]
+    return shown_t, shown_h, lifts.find_lifts(t[seen], h[seen])
+
+
+def _without_new_rise(t, h):
+    """Stop before a climb until there are four points and a day of tracking from its top.
+
+    Those are the limits in lifts.py, whose climbs these are.  Repeating the newest point
+    lets it see one there.  A rise that it then turns down is taken as part of the path.
+    """
+    while True:
+        padded = np.r_[h, np.full(lifts.LEVEL_POINTS - 1, h[-1])]
+        for start, top in lifts._climbs(padded):
+            after = t[min(top, t.size - 1):]
+            if after.size < lifts.MIN_SIDE_POINTS or np.ptp(after) < lifts.MIN_SIDE_DAYS:
+                t, h = t[:start + 1], h[:start + 1]     # then look again: an earlier climb may
+                break                                   # now be too close to the end
+        else:
+            return t, h
+
+
 def _without_strays(t, h):
-    """Leave out bad orbit fits, and a jump at either end until four points agree on it.
+    """Leave out bad orbit fits, and up to three points at either end that are off the path.
 
     The stray filter in lifts.py asks the points on both sides, so it can't judge the ends.
-    A real lift is held back too, for its first three points.
     """
     t, h = lifts._drop_strays(t, h)
     for _ in ("newest", "oldest"):
@@ -303,8 +375,11 @@ def _forecast(t, h, last_lift, f107):
             **{k: None if d is None else round(t[-1] + d, 1) for k, d in dates.items()}}
 
 
-def _heights_json(t, h, found, counted) -> str:
-    """The height file: points around every rise found, but only the counted ones listed."""
+def _heights_json(t, h, found, counted) -> tuple[str, float]:
+    """The height file, and the error allowed in it.
+
+    Keeps the points around every rise found, but lists only the counted ones.
+    """
     t_out, h_out = np.round(t, 3), np.round(h, 2)
     alone = np.r_[np.diff(t_out) > 0, True]     # one point for each time as written
     t, h, t_out, h_out = t[alone], h[alone], t_out[alone], h_out[alone]
@@ -318,7 +393,7 @@ def _heights_json(t, h, found, counted) -> str:
         text = _dumps({"t": t_out[keep].tolist(), "h": h_out[keep].tolist(), "lifts": rows})
         if len(text) <= MAX_HEIGHTS_BYTES:
             break
-    return text
+    return text, error_km
 
 
 def _thin(t, h, must, error_km) -> list[int]:
@@ -361,19 +436,18 @@ def _along_track(t, h, found, B, f107) -> dict | None:
 def _look_ahead(t, h, found, f107) -> dict[int, dict]:
     """What the model would have said 90, 180 and 365 days ago, under the Sun that followed.
 
-    Uses only the tracking up to then.  Skips a satellite lifted since, or up to a day
-    before, as that lift would not have been seen yet.  If the model came down, its drop
-    is to 160 km, so really more.
+    Uses only what would have been shown then.  Skips a satellite lifted after that.  If the
+    model came down, its drop is to 160 km, so really more.
     """
-    last_t, last_h = (x[-1] for x in _without_strays(t, h))
+    last_t, last_h = (x[-1] for x in _shown(t, h)[:2])
     results = {}
     for days in AHEAD_DAYS:
-        then = last_t - days
-        if any(lift.t > then - decay.LIFT_DAYS for lift in found):
+        past = t <= last_t - days
+        if not past.any():
             continue
-        past = t <= then
-        known = lifts.find_lifts(t[past], h[past])
-        past_t, past_h = _without_strays(t[past], h[past])
+        past_t, past_h, known = _shown(t[past], h[past])
+        if any(lift.t > past_t[-1] for lift in found):
+            continue
         B = decay.fit_drag(past_t, past_h, known[-1].t if known else None, f107)
         if isinstance(B, str):
             continue
