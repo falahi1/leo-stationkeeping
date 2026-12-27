@@ -1,10 +1,12 @@
 """Sun activity, the sinking model, the drag fit and the forecast.  No downloads.
 Run from the repo root: python -m pytest tests"""
 
+import json
 import math
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -73,6 +75,14 @@ def test_sinking_ends_at_160_km():
     assert list(t) == [5] and list(h) == [155]
 
 
+def test_a_solver_failure_is_never_a_date(monkeypatch):
+    failed = SimpleNamespace(status=-1, message="step size became too small",
+                             t=np.array([5.0, 6.0]), y=np.array([[6.7e6, 6.6e6]]))
+    monkeypatch.setattr(decay, "solve_ivp", lambda *args, **kwargs: failed)
+    with pytest.raises(RuntimeError, match="too small"):
+        decay.sink(300, 5, 1000, 0.02, lambda t: 150)
+
+
 # --- drag ---
 
 @pytest.mark.parametrize("B", [0.005, 0.02, 0.07])
@@ -99,8 +109,17 @@ def test_too_little_tracking_is_short():
     assert decay.fit_drag(*tracked(0.02, days=20), None, SUN) == "short"
     seen = (t < 320) | (t > 331)                            # 19 days since an 11-day gap
     assert decay.fit_drag(t[seen], h[seen], None, SUN) == "short"
-    assert decay.fit_drag(t[::20], h[::20], None, SUN) == "short"       # 10 points
+    assert decay.fit_drag(*tracked(0.02, days=28), None, SUN) == "short"
+    few = np.linspace(0, 133, 12).astype(int)               # 12 points over 40 days
+    assert decay.fit_drag(t[few], h[few], None, SUN) == "short"
     assert decay.fit_drag(t[:0], h[:0], None, SUN) == "short"
+
+
+def test_a_stray_point_at_each_end_does_not_move_the_drag():
+    t, h = tracked(0.02)
+    h[0] += 5
+    h[-1] -= 5
+    assert decay.fit_drag(t, h, None, SUN) == pytest.approx(0.02, rel=0.01)
 
 
 def test_drag_that_cannot_be_fitted_gives_a_reason():
@@ -138,6 +157,15 @@ def test_a_satellite_about_to_come_down_gets_the_narrow_range():
     assert days["late"] == pytest.approx(left(h[-1], B / 1.5, "low"), abs=0.01)
 
 
+def test_just_over_45_days_gets_the_wide_range():
+    h_km, t0, B = 321, 360, 0.02
+    days = decay.forecast(h_km, t0, B, SUN)
+    assert 45 < days["mid"] < 47
+    for name, drag, case in (("early", 3, "high"), ("late", 0.5, "low")):
+        t, _ = decay.sink(h_km, t0, 1000, B * drag, lambda t: SUN.forecast(t, case))
+        assert days[name] == pytest.approx(t[-1] - t0, abs=0.01)
+
+
 def test_still_up_when_the_sun_table_ends_is_none():
     assert decay.forecast(800, 360, 0.01, SUN) == {"early": None, "mid": None, "late": None}
     days = decay.forecast(575, 360, 0.02, SUN)
@@ -150,6 +178,10 @@ def test_observed_sun_holds_the_last_measured_value():
     assert SUN.observed(day("2026-12-24T12:00")) == 92.0
     assert SUN.observed(day("2026-12-25T00:00")) == pytest.approx((92.0 + 95.6) / 2)
     assert SUN.observed(day("2027-02-01")) == 95.6          # the file has predictions here
+
+
+def test_a_filled_in_day_counts_as_measured():
+    assert SUN.observed(day("2026-05-09T12:00")) == 122.6
 
 
 def test_sun_forecast_joins_noaa_to_celestrak():
@@ -199,6 +231,7 @@ def test_fetch_downloads_at_most_once_a_day(tmp_path):
 
 @pytest.mark.parametrize("bad", [
     requests.ConnectionError("down"), Reply("busy", 503), Reply("<html>Busy</html>"), Reply(""),
+    Reply("<html>" + "x" * 200_000),                                    # over csv's limit for a field
     Reply("DATE,F10.7_OBS,F10.7_DATA_TYPE\n2026-12-25,95.6,OBS\n")])     # cut off: no forecast rows
 def test_a_failed_download_keeps_the_old_file(tmp_path, bad):
     sun_module.fetch(tmp_path, Session(), NOW)
@@ -218,3 +251,49 @@ def test_a_bad_noaa_file_is_refused(tmp_path, bad):
     session = Session(predicted_solar_cycle=Reply(bad))
     assert len(sun_module.fetch(tmp_path, session, NOW + timedelta(days=2))) == 1
     assert sun_module.load(tmp_path).end == SUN.end
+
+
+@pytest.mark.parametrize("record", [
+    "", "[]", "{", '{"SW-Last5Years.csv": "yesterday"}', '{"SW-Last5Years.csv": 5}',
+    '{"SW-Last5Years.csv": "2027-06-01T00:00:00+00:00"}'])              # in the future
+def test_a_bad_download_record_means_download_again(tmp_path, record):
+    sun_module.fetch(tmp_path, Session(), NOW)
+    (tmp_path / "sun" / "retrieved.json").write_text(record)
+    session = Session()
+    assert sun_module.fetch(tmp_path, session, NOW) == []
+    assert session.asked == list(FILES)
+    sun_module.fetch(tmp_path, session, NOW)                # and the record is good again
+    assert len(session.asked) == 2
+
+
+def test_a_missing_file_is_downloaded_whatever_the_record_says(tmp_path):
+    sun_module.fetch(tmp_path, Session(), NOW)
+    (tmp_path / "sun" / "SW-Last5Years.csv").unlink()
+    session = Session()
+    assert sun_module.fetch(tmp_path, session, NOW) == []
+    assert session.asked == ["SW-Last5Years.csv"]
+
+
+def cut_short():
+    """Both files as they would be if the download stopped after three forecast months."""
+    lines = FILES["SW-Last5Years.csv"].splitlines()
+    first = next(i for i, line in enumerate(lines) if line.endswith("PRM"))
+    noaa = json.loads(FILES["predicted-solar-cycle.json"])[:3]
+    return {"SW_Last5Years": Reply("\n".join(lines[:first + 3])),
+            "predicted_solar_cycle": Reply(json.dumps(noaa))}
+
+
+def test_a_forecast_cut_short_never_replaces_a_longer_one(tmp_path):
+    sun_module.fetch(tmp_path, Session(), NOW)
+    failures = sun_module.fetch(tmp_path, Session(**cut_short()), NOW + timedelta(days=2))
+    assert len(failures) == 2 and all("ends" in f for f in failures)
+    for name, text in FILES.items():
+        assert (tmp_path / "sun" / name).read_text() == text
+
+
+def test_any_good_file_replaces_one_that_cannot_be_read(tmp_path):
+    sun_module.fetch(tmp_path, Session(), NOW)
+    for name in FILES:
+        (tmp_path / "sun" / name).write_text("<html>" + "x" * 200_000)
+    assert sun_module.fetch(tmp_path, Session(**cut_short()), NOW + timedelta(days=2)) == []
+    sun_module.load(tmp_path)

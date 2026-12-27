@@ -18,7 +18,8 @@ from propagator import RE_MEAN, atm_density
 
 STOP_KM = 160           # from the sketch: by this model, under two days are left from here
 RTOL, ATOL_M = 1e-8, 0.01   # about 0.08 m of a.  1e-6 is 7 m, too coarse for a drop of 300 m
-MAX_STEP_DAYS = 10          # so that no change in the Sun is stepped over
+MAX_STEP_DAYS = 10          # only a cap: the tolerances set the accuracy.  Halving it moves
+                            # NUSAT-26's dates by under 0.1 day
 
 # The drag fit.  Our choices, from the sketch unless noted.
 WINDOW_DAYS = 60        # tracking used
@@ -56,6 +57,8 @@ def sink(h_km, t0, days, B, f107) -> tuple[np.ndarray, np.ndarray]:
 
     path = solve_ivp(rate_m_day, (t0, t0 + days), [h_km * 1000 + R_EARTH_M], method="LSODA",
                      events=stop, rtol=RTOL, atol=ATOL_M, max_step=MAX_STEP_DAYS)
+    if path.status < 0:
+        raise RuntimeError(path.message)
     return path.t, (path.y[0] - R_EARTH_M) / 1000
 
 
@@ -95,8 +98,8 @@ def fit_drag(t, h, last_lift, sun) -> float | str:
 def forecast(h_km, t0, B, sun) -> dict:
     """Days from t0 until it comes down: "early", "mid" (the best guess) and "late".
 
-    None means still up when the Sun table ends, in October 2041.  Nobody publishes
-    Sun activity beyond that, so the forecast stops there.
+    None means still up when the Sun table ends (sun.end, some 15 years ahead).  The
+    forecast stops there: holding the last value flat would be invented data.
     """
     limit = sun.end - t0
 

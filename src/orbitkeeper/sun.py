@@ -16,7 +16,9 @@ import requests
 from orbitkeeper import store
 
 MAX_AGE = timedelta(days=1)     # download each file at most once a day
+MAX_LOSS_DAYS = 365             # our choice: a forecast this much shorter than the last was cut off
 TIMEOUT_S = 120
+UNREADABLE = csv.Error, KeyError, TypeError, ValueError     # what a parser raises on a bad file
 
 # Assumed, as in the sketch.
 SPREAD = 0.2        # CelesTrak gives no high or low case, so its values are taken as +-20%
@@ -46,20 +48,21 @@ class Sun(NamedTuple):
 
 
 def load(folder) -> Sun:
-    (past, later), noaa = [parse((Path(folder) / "sun" / name).read_text(encoding="utf-8"))
-                           for name, (_, parse) in SOURCES.items()]
+    (past, later), (_, noaa) = [parse((Path(folder) / "sun" / name).read_text(encoding="utf-8"))
+                                for name, (_, parse) in SOURCES.items()]
     months = {}
-    for case, (_, factor) in CASES.items():
-        t, f107 = noaa[case]
-        new = later[0] > t[-1]
-        months[case] = np.r_[t, later[0][new]], np.r_[f107, later[1][new] * factor]
+    for case in CASES:
+        (t, f107), (later_t, later_f107) = noaa[case], later[case]
+        new = later_t > t[-1]
+        months[case] = np.r_[t, later_t[new]], np.r_[f107, later_f107[new]]
     return Sun(past, months)
 
 
 def fetch(folder, session=None, now=None) -> list[str]:
     """Download each file whose stored copy is over a day old.  Returns what failed, if anything.
 
-    A failed download, or text that can't be read as a Sun table, leaves the old copy in place.
+    A failed download, text that can't be read as a Sun table, or a table cut short leaves
+    the old copy in place.
     """
     folder = Path(folder) / "sun"
     now = now or datetime.now(timezone.utc)
@@ -67,40 +70,68 @@ def fetch(folder, session=None, now=None) -> list[str]:
     session.headers["User-Agent"] = "orbitkeeper"
     # Not the files' own dates: git gives every file a new one at each checkout.
     times = folder / "retrieved.json"
-    retrieved = json.loads(times.read_text(encoding="utf-8")) if times.exists() else {}
+    retrieved = _read_times(times)
 
     failures = []
     for name, (url, parse) in SOURCES.items():
-        if name in retrieved and now - datetime.fromisoformat(retrieved[name]) < MAX_AGE:
+        path = folder / name
+        if path.exists() and name in retrieved and timedelta(0) <= now - retrieved[name] < MAX_AGE:
             continue
         try:
             reply = session.get(url, timeout=TIMEOUT_S)
             if reply.status_code != 200:
                 raise ValueError(f"status {reply.status_code}")
-            parse(reply.text)
-        except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+            end, old_end = _end(parse(reply.text)), _stored_end(path, parse)
+            if old_end is not None and end < old_end - MAX_LOSS_DAYS:
+                raise ValueError(f"forecast ends {old_end - end:.0f} days before the stored one")
+        except (requests.RequestException, *UNREADABLE) as error:
             failures.append(f"{name} not updated ({type(error).__name__}: {error})")
             continue
-        store.write_text(folder / name, reply.text)
-        retrieved[name] = now.isoformat(timespec="seconds")
-        store.write_text(times, json.dumps(retrieved) + "\n")
+        store.write_text(path, reply.text)
+        retrieved[name] = now
+        store.write_text(times, json.dumps({n: t.isoformat() for n, t in retrieved.items()}) + "\n")
     return failures
 
 
+def _read_times(path) -> dict[str, datetime]:
+    """When each file was downloaded.  Empty if there is no record or it is damaged."""
+    try:
+        return {name: datetime.fromisoformat(t).replace(tzinfo=timezone.utc)
+                for name, t in json.loads(path.read_text(encoding="utf-8")).items()}
+    except (OSError, AttributeError, TypeError, ValueError):
+        return {}
+
+
+def _end(parsed):
+    """The day a parsed file's forecast ends."""
+    _, months = parsed
+    return months["mid"][0][-1]
+
+
+def _stored_end(path, parse):
+    """The same for the stored copy, or None if there is none or it can't be read."""
+    try:
+        return _end(parse(path.read_text(encoding="utf-8")))
+    except (OSError, *UNREADABLE):
+        return None
+
+
+# Both parsers return the measured days, if the file has any, and the months for each case.
+
 def _parse_celestrak(text):
-    """The measured days, and the monthly forecast."""
     rows = [r for r in csv.DictReader(text.splitlines()) if r["F10.7_OBS"]]
     # OBS is measured, INT fills a missing day, PRM is a monthly forecast.
     past = [(_day(r["DATE"]) + 0.5, r["F10.7_OBS"]) for r in rows      # placed at noon
             if r["F10.7_DATA_TYPE"] in ("OBS", "INT")]
     later = [(_mid_month(r["DATE"]), r["F10.7_OBS"]) for r in rows if r["F10.7_DATA_TYPE"] == "PRM"]
-    return _curve(past), _curve(later)
+    t, f107 = _curve(later)
+    return _curve(past), {case: (t, f107 * factor) for case, (_, factor) in CASES.items()}
 
 
 def _parse_noaa(text):
     rows = json.loads(text)
-    return {case: _curve([(_mid_month(r["time-tag"]), r[column]) for r in rows])
-            for case, (column, _) in CASES.items()}
+    return None, {case: _curve([(_mid_month(r["time-tag"]), r[column]) for r in rows])
+                  for case, (column, _) in CASES.items()}
 
 
 def _curve(points):
