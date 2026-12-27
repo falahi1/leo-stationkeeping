@@ -284,7 +284,6 @@ export function createGlobe({ satellites, positions, time, far, onDot, onTick, o
   });
 
   return {
-    camera, distanceOf,
     get failed() { return failed; },
     get following() { return following; },
     refresh() { dirty = true; },
