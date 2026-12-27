@@ -52,7 +52,7 @@ jobs:
               'Written by the workflows on `main`.' '' \
               'Orbit data: U.S. Space Command, via Space-Track.org.' > README.md
           fi
-          git add -A
+          git add -A -- . ':!*.tmp'     # a killed job can leave one behind
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

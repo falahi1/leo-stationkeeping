@@ -1,5 +1,6 @@
 """Stored tracking histories: history/<id>.csv under the data folder, one row per epoch."""
 
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -20,11 +21,15 @@ def history_path(folder, sat_id) -> Path:
 def merge(folder, records) -> int:
     """Add Space-Track records to the histories.  Returns how many rows were new.
 
-    A row already stored is never rewritten.
+    A row already stored is never rewritten.  Records with no mean motion are skipped.
     """
     by_satellite = {}
     for r in records:
-        by_satellite.setdefault(r["NORAD_CAT_ID"], []).append((r["EPOCH"], r["MEAN_MOTION"]))
+        if not r["MEAN_MOTION"]:
+            continue
+        # One spelling per instant, so the same epoch can't be stored twice.
+        epoch = datetime.fromisoformat(r["EPOCH"]).isoformat(timespec="microseconds")
+        by_satellite.setdefault(r["NORAD_CAT_ID"], []).append((epoch, r["MEAN_MOTION"]))
 
     added = 0
     for sat_id, new in by_satellite.items():
@@ -34,11 +39,23 @@ def merge(folder, records) -> int:
         for epoch, mean_motion in new:
             rows.setdefault(epoch, mean_motion)
         if len(rows) > before:
-            path.parent.mkdir(parents=True, exist_ok=True)
             lines = [HEADER] + [f"{epoch},{rows[epoch]}" for epoch in sorted(rows)]
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            write_text(path, "\n".join(lines) + "\n")
             added += len(rows) - before
     return added
+
+
+def write_text(path: Path, text: str) -> None:
+    """Replace the file in one step, so a killed job can't leave it cut off."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".tmp")     # seed.yml never commits *.tmp
+    part.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(part, path)
+
+
+def epochs(folder, sat_id) -> list[datetime]:
+    """The stored epochs, oldest first."""
+    return [datetime.fromisoformat(e) for e, _ in _read(history_path(folder, sat_id))]
 
 
 def load(folder, sat_id) -> tuple[np.ndarray, np.ndarray]:

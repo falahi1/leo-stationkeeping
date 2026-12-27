@@ -16,6 +16,8 @@ from orbitkeeper import store
 from orbitkeeper.spacetrack import IDS_PER_HISTORY, Client, SpaceTrackError
 
 SATELLITES = Path(__file__).with_name("satellites.csv")
+# Our choice: a longer silence than this suggests Space-Track left part of a history out.
+GAP_DAYS = 60
 
 
 def main(argv=None, client=None) -> int:
@@ -48,8 +50,7 @@ def main(argv=None, client=None) -> int:
         catalogue = folder / "catalogue.json"
         if not catalogue.exists():
             records = client.catalogue([int(s["id"]) for s in satellites])
-            folder.mkdir(parents=True, exist_ok=True)
-            catalogue.write_text(json.dumps(records), encoding="utf-8")
+            store.write_text(catalogue, json.dumps(records))
     except SpaceTrackError as error:
         print(f"Stopped: {error}", file=sys.stderr)
         return 1
@@ -58,7 +59,16 @@ def main(argv=None, client=None) -> int:
     print(f"{len(wanted) - len(empty)} of {len(wanted)} histories stored.")
     if empty:
         print("No tracking returned for:", ", ".join(map(str, empty)))
+    gaps = [gap for i in wanted if i not in empty for gap in _gaps(folder, i)]
+    if gaps:
+        print(f"Gaps over {GAP_DAYS} days:", ", ".join(gaps))
     return 0
+
+
+def _gaps(folder, sat_id) -> list[str]:
+    times = store.epochs(folder, sat_id)
+    return [f"{sat_id} ({a.date()} to {b.date()})"
+            for a, b in zip(times, times[1:]) if b - a > timedelta(days=GAP_DAYS)]
 
 
 if __name__ == "__main__":

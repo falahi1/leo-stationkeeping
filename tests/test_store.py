@@ -2,6 +2,9 @@
 
 import csv
 import json
+import os
+import shlex
+import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -35,8 +38,8 @@ def test_merge_twice_adds_nothing_and_never_rewrites(tmp_path):
     assert path.read_bytes() == before
     assert before.decode().splitlines() == [
         "epoch_utc,mean_motion_rev_day",
-        "2026-01-01T00:00:00,15.45714027",
-        "2026-01-02T00:00:00,15.45714027",
+        "2026-01-01T00:00:00.000000,15.45714027",
+        "2026-01-02T00:00:00.000000,15.45714027",
     ]
 
 
@@ -149,3 +152,82 @@ def test_seed_without_a_login_says_so(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("SPACETRACK_PASS", raising=False)
     assert seed.main(["--data", str(tmp_path)]) != 0
     assert "SPACETRACK_USER" in capsys.readouterr().err
+
+
+def killed(*args):
+    raise KeyboardInterrupt
+
+
+def test_a_killed_write_leaves_no_cut_off_history(tmp_path, monkeypatch):
+    store.merge(tmp_path, [record(1, "2026-01-01T00:00:00")])
+    path = tmp_path / "history" / "1.csv"
+    before = path.read_bytes()
+    monkeypatch.setattr(os, "replace", killed)
+    for sat_id in (1, 2):
+        with pytest.raises(KeyboardInterrupt):
+            store.merge(tmp_path, [record(sat_id, "2026-01-02T00:00:00")])
+    assert path.read_bytes() == before
+    assert list((tmp_path / "history").glob("*.csv")) == [path]
+
+
+def store_all_histories(folder, epochs=("2026-01-01T00:00:00",), special=None):
+    """A history for each of the 253, so that the seed asks for no histories."""
+    with open(seed.SATELLITES, encoding="utf-8", newline="") as f:
+        ids = [int(r["id"]) for r in csv.DictReader(f) if r["history"] == "1"]
+    special = special or {}
+    store.merge(folder, [record(i, e) for i in ids for e in special.get(i, epochs)])
+
+
+def test_a_killed_write_leaves_no_cut_off_catalogue(tmp_path, monkeypatch):
+    store_all_histories(tmp_path)
+    monkeypatch.setattr(os, "replace", killed)
+    with pytest.raises(KeyboardInterrupt):
+        run_seed(tmp_path, Service())
+    assert not (tmp_path / "catalogue.json").exists()
+
+
+def test_left_over_temporary_files_are_not_committed(tmp_path):
+    workflow = (ROOT / ".github" / "workflows" / "seed.yml").read_text(encoding="utf-8")
+    add = next(line.strip() for line in workflow.splitlines() if line.strip().startswith("git add"))
+    (tmp_path / "history").mkdir()
+    for name in ("history/1.csv", "history/2.csv.tmp", "catalogue.json.tmp"):
+        (tmp_path / name).write_text("x")
+    for command in ("git init -q", add):
+        subprocess.run(shlex.split(command, comments=True), cwd=tmp_path, check=True)
+    listed = subprocess.run(["git", "ls-files"], cwd=tmp_path, check=True,
+                            capture_output=True, text=True).stdout.split()
+    assert listed == ["history/1.csv"]
+
+
+@pytest.mark.parametrize("mean_motion", [None, ""])
+def test_merge_skips_records_without_mean_motion(tmp_path, mean_motion):
+    empty = record(1, "2026-01-01T00:00:00", mean_motion)
+    assert store.merge(tmp_path, [empty]) == 0
+    assert not (tmp_path / "history" / "1.csv").exists()
+    assert store.merge(tmp_path, [empty, record(1, "2026-01-02T00:00:00")]) == 1
+    assert len(store.epochs(tmp_path, 1)) == 1
+    store.load(tmp_path, 1)                     # the history is still readable
+    # a later record for the skipped epoch is still accepted
+    assert store.merge(tmp_path, [record(1, "2026-01-01T00:00:00")]) == 1
+
+
+def test_merge_stores_one_row_per_instant_however_it_is_written(tmp_path):
+    assert store.merge(tmp_path, [record(1, "2026-01-01T00:00:00")]) == 1
+    assert store.merge(tmp_path, [record(1, "2026-01-01T00:00:00.000000"),
+                                  record(1, "2026-01-01 00:00:00")]) == 0
+    assert store.merge(tmp_path, [record(1, "2026-01-01T00:00:00.000001")]) == 1
+    rows = (tmp_path / "history" / "1.csv").read_text().splitlines()[1:]
+    assert [r.split(",")[0] for r in rows] == ["2026-01-01T00:00:00.000000",
+                                               "2026-01-01T00:00:00.000001"]
+
+
+def test_seed_reports_gaps_over_60_days(tmp_path, capsys):
+    store_all_histories(tmp_path, special={
+        25544: ("2025-01-01T00:00:00", "2025-03-02T00:00:00"),     # 60 days: not a gap
+        20580: ("2025-01-01T00:00:00", "2025-03-02T00:00:01", "2025-04-01T00:00:00",
+                "2025-09-01T00:00:00"),
+    })
+    assert run_seed(tmp_path, Service()) == 0
+    lines = [l for l in capsys.readouterr().out.splitlines() if "Gaps" in l]
+    assert lines == ["Gaps over 60 days: 20580 (2025-01-01 to 2025-03-02), "
+                     "20580 (2025-04-01 to 2025-09-01)"]
