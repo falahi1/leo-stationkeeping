@@ -43,7 +43,16 @@ WEBB = "50463"                  # its Space-Track orbit dates from launch week
 ELEMENTS = ("MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE", "ARG_OF_PERICENTER",
             "MEAN_ANOMALY", "BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT")
 
+# Rises that are not shown or counted as lifts: catalogue number, and the days they lie between.
+# They are still jumps in the height, so the sinking sums leave them out like any lift.
+NOT_LIFTS = [
+    # Lemur Deanandmaeve, 0.63 km.  NUSAT-51 from the same launch fell by about as much within
+    # the same 15 hours: probably the catalogue mixing them up, not proven.
+    ("66680", 30, 31),
+]
+
 # Our choices.
+MAX_FAILED = 10         # satellites whose tracking can't be used, before the build gives up
 THIN_KM = 0.05, 0.1, 0.2, 0.4, 0.8      # height error allowed by thinning: the first that fits
 MAX_HEIGHTS_BYTES = 19_500              # the limit is 20 kB
 MONTH_DAYS = 30.44                      # as in the sketch
@@ -65,6 +74,7 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     """Replace the out folder with files made from the data folder.  Returns the totals.
 
     Nothing in out changes until every new file is written.
+    A satellite whose tracking can't be used is reported and listed without a history.
     """
     data, out = Path(data), Path(out)
     now = now or datetime.now(timezone.utc)
@@ -83,7 +93,12 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     tracked = [s["id"] for s in satellites if store.history_path(data, s["id"]).exists()]
     with Pool(workers) as pool:
         results = pool.map(_study, [(data, i, f107) for i in tracked], chunksize=4)
-    studies = {i: r for i, r in zip(tracked, results) if r}
+    failed = {i: r for i, r in zip(tracked, results) if isinstance(r, str)}
+    for i, error in failed.items():
+        print(f"{i} is left without a history: {error}", file=sys.stderr)
+    if len(failed) > MAX_FAILED:
+        raise BuildError(f"the tracking of {len(failed)} satellites can't be used")
+    studies = {i: r for i, r in zip(tracked, results) if r and i not in failed}
 
     new = out.with_name(out.name + ".tmp")
     shutil.rmtree(new, ignore_errors=True)
@@ -102,7 +117,7 @@ def build(data, out, now=None, session=None, workers=None) -> str:
 
     reasons = [f.get("reason", "forecast") for f in forecasts.values()]
     counts = ", ".join(f"{reasons.count(r)} {r}" for r in ("forecast", "steady", "short", "odd"))
-    lifted = [study["lifts"] for study in studies.values() if study["lifts"]]
+    lifted = [len(study["lifts"]) for study in studies.values() if study["lifts"]]
     return (f"{len(satellites)} satellites, {len(studies)} with heights: {counts}; "
             f"{sum(lifted)} lifts on {len(lifted)}")
 
@@ -131,11 +146,11 @@ def _current_orbits(records, now) -> dict[str, dict]:
     newest = {}
     for r in records:
         try:
+            i = r["NORAD_CAT_ID"]
             epoch = datetime.fromisoformat(r["EPOCH"]).replace(tzinfo=timezone.utc)
             usable = float(r["MEAN_MOTION"]) > 0 and all(math.isfinite(float(r[e])) for e in ELEMENTS)
         except (KeyError, TypeError, ValueError):
             continue
-        i = r["NORAD_CAT_ID"]
         if usable and abs(now - epoch) <= MAX_AGE and (i not in newest or epoch > newest[i][0]):
             newest[i] = epoch, r
     return {i: r for i, (_, r) in newest.items()}
@@ -149,7 +164,7 @@ def _satellites_json(data, satellites, orbits, studies, now):
     for s in satellites:
         i = s["id"]
         listed = catalogue.get(i, {})
-        lift_days = [lift.t for lift in studies[i]["found"]] if i in studies else []
+        lift_days = [lift.t for lift in studies[i]["lifts"]] if i in studies else []
         rows.append({
             **{k: s[k] for k in ("id", "name", "family", "purpose", "kind")},
             **{k: float(s[k]) if s[k] else None for k in ("mass_kg", "dry_mass_kg")},
@@ -209,20 +224,30 @@ def _summary(drops):
 
 # --- one satellite, in its own process ---
 
-def _study(job):
-    """What the tracking of one satellite says, or None if there is none to go on."""
+def _study(job) -> dict | str | None:
+    """What the tracking of one satellite says, what went wrong, or None if there is none to go on."""
     data, sat_id, f107 = job
-    all_t, all_h = store.load(data, sat_id)
-    found = lifts.find_lifts(all_t, all_h)
+    try:
+        all_t, all_h = store.load(data, sat_id)
+        if not np.isfinite(all_h).all():
+            raise ValueError("a height is not a number")
+    except (OSError, TypeError, ValueError) as error:       # a damaged file
+        return f"{type(error).__name__}: {error}"
     t, h = _without_strays(all_t, all_h)
     if not t.size:
         return None
-    forecast = _forecast(t, h, found[-1].t if found else None, f107)
-    B = forecast.get("B")
-    return {"found": found, "lifts": len(found), "heights": _heights_json(t, h, found),
-            "forecast": forecast,
-            "along_track": _along_track(t, h, found, B, f107) if B else None,
-            "look_ahead": _look_ahead(all_t, all_h, found, f107)}
+    found = lifts.find_lifts(all_t, all_h)
+    counted = [x for x in found if not any(sat_id == i and first <= x.t <= last
+                                           for i, first, last in NOT_LIFTS)]
+    try:
+        forecast = _forecast(t, h, found[-1].t if found else None, f107)
+        B = forecast.get("B")
+        return {"lifts": counted, "heights": _heights_json(t, h, found, counted),
+                "forecast": forecast,
+                "along_track": _along_track(t, h, found, B, f107) if B else None,
+                "look_ahead": _look_ahead(all_t, all_h, found, f107)}
+    except RuntimeError as error:                           # the solver gave up
+        return f"{type(error).__name__}: {error}"
 
 
 def _without_strays(t, h):
@@ -278,7 +303,8 @@ def _forecast(t, h, last_lift, f107):
             **{k: None if d is None else round(t[-1] + d, 1) for k, d in dates.items()}}
 
 
-def _heights_json(t, h, found) -> str:
+def _heights_json(t, h, found, counted) -> str:
+    """The height file: points around every rise found, but only the counted ones listed."""
     t_out, h_out = np.round(t, 3), np.round(h, 2)
     alone = np.r_[np.diff(t_out) > 0, True]     # one point for each time as written
     t, h, t_out, h_out = t[alone], h[alone], t_out[alone], h_out[alone]
@@ -286,7 +312,7 @@ def _heights_json(t, h, found) -> str:
     for lift in found:
         after = int(np.searchsorted(t, lift[0]))
         must.update(range(max(0, after - 2), min(t.size, after + 2)))
-    rows = [[round(x, digits) for x, digits in zip(lift, (2, 2, 2, 3))] for lift in found]
+    rows = [[round(x, digits) for x, digits in zip(lift, (2, 2, 2, 3))] for lift in counted]
     for error_km in THIN_KM:
         keep = _thin(t, h, sorted(must), error_km)
         text = _dumps({"t": t_out[keep].tolist(), "h": h_out[keep].tolist(), "lifts": rows})
