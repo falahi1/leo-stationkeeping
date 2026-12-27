@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitKeeper</title>
+<meta name="description" content="A model of how satellites lose height and what it takes to keep them up, checked against real tracking.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<main>
+<section class="hero" id="hero" aria-label="Satellites">
+
+<nav aria-label="Links">
+  <a href="https://github.com/falahi1/leo-stationkeeping">Code</a>
+</nav>
+
+<div class="panel">
+  <h1>OrbitKeeper</h1>
+  <p class="intro">A model of how satellites lose height and what it takes to keep them up, checked against real tracking.</p>
+  <noscript><p class="trouble">The globe and the search need JavaScript. It is turned off, or this browser doesn't have it.</p></noscript>
+  <p class="trouble slow" id="slow">Still loading the satellites. If nothing happens, please reload the page.</p>
+  <p class="trouble" id="trouble" role="status" hidden></p>
+
+  <div class="find" id="find">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
+    <input id="search" type="text" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-label="Find a satellite" placeholder="Search satellites" autocomplete="off" spellcheck="false" disabled>
+    <div class="results" id="results" hidden>
+      <p id="results-note"></p>
+      <div id="options" role="listbox" aria-label="Satellites"></div>
+    </div>
+  </div>
+  <div class="suggestions" id="suggestions" role="group" aria-label="Well-known satellites"></div>
+
+  <div class="filters" id="filters" hidden>
+    <div class="orbits" id="orbits" role="group" aria-label="Orbits to show"></div>
+    <div class="shown">
+      <p id="shown" aria-live="polite"></p>
+      <button type="button" id="more-filters" aria-expanded="false" aria-controls="filter-panel">More filters</button>
+    </div>
+    <div class="filter-panel" id="filter-panel" role="group" aria-label="More filters" hidden>
+      <button type="button" id="clear-filters">Clear</button>
+      <fieldset><legend>What it's for</legend><div class="kinds" id="kinds"></div></fieldset>
+      <div class="choices">
+        <label for="operator">Run by</label>
+        <select id="operator">
+          <option value="">Anyone</option>
+          <option value="B">Companies</option>
+          <option value="C">Civil agencies</option>
+          <option value="D">Military</option>
+        </select>
+        <label for="owner">Registered to</label>
+        <select id="owner"><option value="">Anyone</option></select>
+        <label for="launched">Launched</label>
+        <select id="launched">
+          <option value="">Any time</option>
+          <option value="2020,2099">2020 or later</option>
+          <option value="2010,2019">2010 to 2019</option>
+          <option value="2000,2009">2000 to 2009</option>
+          <option value="1900,1999">Before 2000</option>
+        </select>
+      </div>
+      <div class="ticks">
+        <label><input type="checkbox" id="with-history">Has height history</label>
+        <label><input type="checkbox" id="with-lifts"><span>Lifted in the last 12 months <small>only known for those with a history</small></span></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="card" hidden>
+    <button type="button" class="close" id="close" title="Back to all satellites" aria-label="Back to all satellites"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    <h2 id="name" aria-live="polite"></h2>
+    <p class="kind" id="kind"></p>
+    <p class="say" id="say"></p>
+    <svg class="chart" id="chart" role="img"></svg>
+    <p class="caption" id="caption"></p>
+    <button type="button" class="play-history" id="play-history" hidden></button>
+    <details id="more"><summary>More details</summary>
+      <p id="about"></p>
+      <dl id="facts"></dl>
+      <p class="caption" id="facts-label"></p>
+    </details>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <canvas class="earth" id="earth" aria-hidden="true"></canvas>
+  <canvas class="sky" id="sky" tabindex="0" role="application" aria-label="Globe. Drag or use the arrow keys to turn it, and plus and minus to zoom."></canvas>
+  <div class="veil"></div>
+  <p class="no-globe" id="no-globe" role="status" hidden></p>
+  <div class="tip" id="tip" hidden></div>
+  <div class="replay-box" id="replay-box" aria-hidden="true"></div>
+  <div class="zoom">
+    <button type="button" id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+    <button type="button" id="zoom-out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+  </div>
+  <div class="views" role="group" aria-label="How to watch">
+    <button type="button" id="orbit-view" aria-pressed="true">Orbit view</button>
+    <button type="button" id="free-view" aria-pressed="false">Free view</button>
+  </div>
+  <div class="bar" id="bar">
+    <p class="hint" id="hint">Drag to turn. Click a dot to follow it.</p>
+    <button type="button" class="back" id="back" hidden></button>
+    <div class="info" id="info" hidden>
+      <p id="info-view"></p>
+      <p>Positions are worked out from real published orbits. Heights are to scale, and night is where it's really night.</p>
+      <p>There are <span id="satellite-count"></span> satellites here, not everything in orbit.</p>
+      <p>Orbit data: U.S. Space Command, via <a href="https://www.space-track.org">Space-Track.org</a>. Sun activity: NOAA, and CelesTrak for past values. Satellite purposes: data from GCAT (J. McDowell, <a href="https://planet4589.org/space/gcat/">planet4589.org/space/gcat</a>). Earth images: NASA. James Webb and Moon positions: NASA JPL.</p>
+    </div>
+    <div class="controls">
+      <button type="button" class="play" id="play" aria-label="Play"></button>
+      <input type="range" id="time" min="0" max="1439" step="0.1" value="0" aria-label="Time over the next 24 hours">
+      <select id="speed" aria-label="Playback speed"></select>
+      <button type="button" id="live">Live</button>
+      <button type="button" class="info-button" id="info-button" aria-label="About this globe" aria-expanded="false" aria-controls="info"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 9v5.5M10 5.6v.1"/></svg></button>
+    </div>
+    <div class="dates" id="dates">
+      <label>From <input type="date" id="date-from"></label>
+      <label>to <input type="date" id="date-to"></label>
+      <button type="button" id="latest">Latest</button>
+      <span></span>
+      <button type="button" id="last-30">30 days</button>
+      <button type="button" id="last-year">1 year</button>
+      <button type="button" id="all-dates">All</button>
+    </div>
+    <div class="under"><span id="clock"></span><span class="tag" id="tag">Simulated</span></div>
+  </div>
+</div>
+
+</section>
+</main>
+</body>
+</html>
