@@ -15,8 +15,8 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import build, decay, far, store, sun
-from orbitkeeper.lifts import find_lifts
+from orbitkeeper import build, decay, far, seed, store, sun
+from orbitkeeper.lifts import Lift, find_lifts
 from propagator import atm_density
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -160,7 +160,8 @@ def test_every_history_gets_a_height_file_and_every_forecast_has_one(site):
 def test_nusat26(site):
     s = by_id(site)[NUSAT26]
     assert (s["name"], s["owner"], s["launched"]) == ("NUSAT-26", "ARGN", "2022-04-01")
-    assert (s["lifts"], s["lifts_this_year"], s["mass_kg"]) == (10, 0, 41.5)
+    assert (s["lifts"], s["lifts_12_months"], s["mass_kg"]) == (10, 0, 41.5)
+    assert (s["operator"], s["kind"]) == ("B", "Earth imaging")
     assert s["orbit"] == orbit(NUSAT26) and "far" not in s
 
     t, h = store.load(FIXTURES, NUSAT26)
@@ -174,6 +175,15 @@ def test_nusat26(site):
     assert f["B"] == pytest.approx(B, rel=1e-3) and f["t"] == pytest.approx(t[-1], abs=0.006)
     assert [f[k] - f["t"] for k in days] == pytest.approx(list(days.values()), abs=0.2)
     assert f["drop_km_month"] == pytest.approx(3.5, abs=0.5)
+
+
+def test_lifts_of_the_last_12_months_are_counted_across_new_year():
+    now = datetime(2027, 1, 5, 12, tzinfo=timezone.utc)
+    built = (now.replace(tzinfo=None) - store.ORIGIN).total_seconds() / 86400
+    lifts = [Lift(built - days, 420.0, 422.0, 1.1) for days in (400, 365.1, 364.9, 200, 10)]
+    [satellite] = [s for s in seed.read_satellites() if s["id"] == "25544"]
+    [row] = build._satellites_json([satellite], {}, {"25544": {}}, {"25544": {"lifts": lifts}}, now)["satellites"]
+    assert (row["lifts"], row["lifts_12_months"]) == (5, 3)
 
 
 def test_james_webb_is_placed_from_far_json(site):
@@ -315,6 +325,16 @@ def test_a_new_satellite_with_three_rows_is_not_a_failure(tmp_path, capsys):
     build.build(data, out, NOW, Session())
     assert "55048" not in capsys.readouterr().err
     assert by_id(out)["55048"]["has_history"] is False
+
+
+@pytest.mark.parametrize("launched", ["", "1998", "1998-11-31", "unknown", 19981120, "1998-11-20T06:40Z"])
+def test_a_malformed_launch_date_counts_as_none(tmp_path, capsys, launched):
+    data, out = small_data(tmp_path / "data"), tmp_path / "out"
+    set_launch(data, "60500", launched)
+    build.build(data, out, NOW, Session())
+    assert "60500" not in capsys.readouterr().err
+    s = by_id(out)["60500"]
+    assert s["launched"] is None and s["has_history"] is True
 
 
 @pytest.mark.parametrize("others", [[], ["20580", "33053", "25994", "27424"]])

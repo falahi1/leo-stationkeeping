@@ -6,7 +6,9 @@ Everywhere, t is in days since 1 January 2026 UTC, heights are a - 6378.137 km, 
 not known unless said otherwise, and a satellite is keyed by its catalogue number.
 
 satellites.json   built (UTC), and satellites: the fixed facts, the latest orbit as
-                  Space-Track sent it, and the number of lifts.  James Webb has no orbit:
+                  Space-Track sent it, and the number of lifts, in all and in the 365 days
+                  before the build (lifts_12_months).  operator is B for a company, C for a
+                  civil agency, D for the military, or two of them.  James Webb has no orbit:
                   far names its entry in far.json.
 heights/<id>.json t, h and lifts [t, h1, h2, dv in m/s].  Thinned: see THIN_KM.
 forecasts.json    height_km at day t, drop_km_month (tracked), and then either
@@ -26,7 +28,7 @@ import math
 import os
 import shutil
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -165,20 +167,28 @@ def _current_orbits(records, now) -> dict[str, dict]:
 
 
 def _satellites_json(satellites, catalogue, orbits, studies, now):
-    this_year = (datetime(now.year, 1, 1) - store.ORIGIN).days
+    built_day = (now.replace(tzinfo=None) - store.ORIGIN) / timedelta(days=1)
     rows = []
     for s in satellites:
         i = s["id"]
         listed = catalogue.get(i, {})
         lift_days = [lift.t for lift in studies[i]["lifts"]] if i in studies else []
         rows.append({
-            **{k: s[k] for k in ("id", "name", "family", "purpose", "kind")},
+            **{k: s[k] for k in ("id", "name", "family", "purpose", "kind", "operator")},
             **{k: float(s[k]) if s[k] else None for k in ("mass_kg", "dry_mass_kg")},
-            "owner": listed.get("COUNTRY"), "launched": listed.get("LAUNCH"), "site": listed.get("SITE"),
+            "owner": listed.get("COUNTRY"), "launched": _launch_date(listed), "site": listed.get("SITE"),
             "has_history": i in studies, "lifts": len(lift_days),
-            "lifts_this_year": sum(t >= this_year for t in lift_days),
+            "lifts_12_months": sum(t >= built_day - 365 for t in lift_days),
             "orbit": None if i == WEBB else orbits[i], **({"far": "webb"} if i == WEBB else {})})
     return {"built": now.isoformat(timespec="seconds"), "satellites": rows}
+
+
+def _launch_date(listed) -> str | None:
+    """The launch date in a catalogue record, or None if it has none that can be read."""
+    try:
+        return date.fromisoformat(listed["LAUNCH"]).isoformat()
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _sun_json(f107):
@@ -236,7 +246,7 @@ def _studies(data, satellites, catalogue, f107, now, workers) -> dict[str, dict]
     jobs, failed = [], {}
     for s in satellites:
         i = s["id"]
-        due = _history_due(catalogue.get(i, {}).get("LAUNCH"))
+        due = _history_due(_launch_date(catalogue.get(i, {})))
         if store.history_path(data, i).exists():
             jobs.append((data, i, f107, due))
         elif s["history"] == "1" and now.replace(tzinfo=None) > due:

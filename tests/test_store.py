@@ -78,12 +78,14 @@ def test_load_skips_the_first_fortnight_after_launch(tmp_path, first, kept):
 def test_satellite_list():
     with open(ROOT / "src" / "orbitkeeper" / "satellites.csv", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
-    assert list(rows[0]) == ["id", "name", "family", "purpose", "kind",
+    assert list(rows[0]) == ["id", "name", "family", "purpose", "kind", "operator",
                              "mass_kg", "dry_mass_kg", "history"]
     ids = [int(r["id"]) for r in rows]
     assert len(ids) == 839 and ids == sorted(set(ids))
     assert sum(r["history"] == "1" for r in rows) == 253
+    assert {r["operator"] for r in rows} == {"B", "C", "D", "CB", "CD"}
     sats = {r["name"]: r for r in rows}
+    assert (sats["ISS"]["operator"], sats["NUSAT-26"]["operator"], sats["GPS 11"]["operator"]) == ("C", "B", "D")
     assert sats["ISS"]["mass_kg"] == "420000" and sats["ISS"]["dry_mass_kg"] == ""
     assert sats["Tiangong"]["mass_kg"] == sats["Tiangong"]["dry_mass_kg"] == ""
     assert all(float(r["dry_mass_kg"]) < float(r["mass_kg"]) for r in rows if r["dry_mass_kg"])
