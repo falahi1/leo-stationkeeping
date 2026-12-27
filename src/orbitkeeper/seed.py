@@ -25,16 +25,11 @@ def main(argv=None, client=None) -> int:
     parser.add_argument("--data", required=True, type=Path, help="folder to store the data in")
     folder = parser.parse_args(argv).data
 
+    client = client or client_from_env()
     if client is None:
-        user, password = os.environ.get("SPACETRACK_USER"), os.environ.get("SPACETRACK_PASS")
-        if not user or not password:
-            print("Set SPACETRACK_USER and SPACETRACK_PASS to your Space-Track login.",
-                  file=sys.stderr)
-            return 1
-        client = Client(user, password)
+        return 1
 
-    with open(SATELLITES, encoding="utf-8", newline="") as f:
-        satellites = list(csv.DictReader(f))
+    satellites = read_satellites()
     wanted = [int(s["id"]) for s in satellites if s["history"] == "1"]
     missing = [i for i in wanted if not store.history_path(folder, i).exists()]
     end = date.today() + timedelta(days=1)
@@ -63,6 +58,22 @@ def main(argv=None, client=None) -> int:
     if gaps:
         print(f"Gaps over {GAP_DAYS} days:", ", ".join(gaps))
     return 0
+
+
+def client_from_env() -> Client | None:
+    """A client with the login from the environment, or None after saying what to set."""
+    user, password = os.environ.get("SPACETRACK_USER"), os.environ.get("SPACETRACK_PASS")
+    if not user or not password:
+        print("Set SPACETRACK_USER and SPACETRACK_PASS to your Space-Track login.",
+              file=sys.stderr)
+        return None
+    return Client(user, password)
+
+
+def read_satellites() -> list[dict]:
+    """The rows of satellites.csv."""
+    with open(SATELLITES, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
 
 
 def _gaps(folder, sat_id) -> list[str]:
