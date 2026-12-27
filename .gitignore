@@ -24,6 +24,10 @@ Leap_Second.dat
 figures/*.png
 figures/*.pdf
 
+# The page's data, built from the data branch (and the build's working copies)
+site/data/
+site/data.*/
+
 # Course notes (personal, not part of the public project)
 Space_Mechanics/
 
