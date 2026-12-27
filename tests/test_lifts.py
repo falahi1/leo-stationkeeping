@@ -69,6 +69,32 @@ def test_known_lift_comes_back():
     assert lift.dv_mps == pytest.approx(sum(burns(445, 447)[0]), abs=0.03)
 
 
+def test_five_day_climb_comes_back():           # up 0.6 km a day from day 50 to 55, on top of the sinking
+    t, h = falling()
+    h += 0.6 * np.clip(t - 50, 0, 5)
+    [lift] = find_lifts(t, h)
+    assert lift.t == pytest.approx(52.5, abs=0.5)
+    assert lift.h1 == pytest.approx(444.75, abs=0.1)
+    assert lift.h2 == pytest.approx(447.75, abs=0.1)
+
+
+def test_history_ending_three_points_after_a_jump_has_no_lift():
+    t, h = falling()
+    end = 200
+    h[end - 3:end] += [0.35, 0.36, 0.35]
+    assert find_lifts(t[:end], h[:end]) == []
+
+
+@pytest.mark.parametrize("count", [3, 4, 12])   # Space-Track can publish several fits within milliseconds
+def test_a_burst_of_epochs_is_not_enough_to_judge_a_lift(count):
+    t, h = falling([(50, 2)])
+    before, after = t < 50, t > 50
+    ms = 1e-8 * np.arange(count)                # days
+    spread_km = 0.05 * (-1.0) ** np.arange(count)
+    assert find_lifts(np.r_[t[before], 50.3 + ms], np.r_[h[before], 447 + spread_km]) == []
+    assert find_lifts(np.r_[49.7 + ms, t[after]], np.r_[445 + spread_km, h[after]]) == []
+
+
 @pytest.mark.parametrize("later", [52.1, 55])
 def test_two_close_lifts_stay_two(later):
     lifts = find_lifts(*falling([(50, 2), (later, 1)]))

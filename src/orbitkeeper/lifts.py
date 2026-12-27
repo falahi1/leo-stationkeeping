@@ -10,12 +10,16 @@ from orbitkeeper.orbit import burns
 # Our choices, carried over from the sketch.
 STRAY_KM = 0.4          # a point this far outside what its neighbours agree on is a bad orbit fit
 STRAY_POINTS = 6        # neighbours asked on each side, so up to three bad points in a row are caught
-MIN_RISE_KM = 0.10      # smallest rise looked for; slower or smaller ones are missed
+MIN_RISE_KM = 0.10      # smallest rise in level looked for.  Smaller ones are missed, and so is
+                        # a climb so slow that sinking cancels it
 LEVEL_POINTS = 4        # points in each median height, about a day of tracking
 
 # Our choices, set from the 253 low-orbit histories up to December 2026.
-FIT_POINTS = 12         # points in the line on each side, 2 to 5 days: short enough that drag is steady
-MIN_RISE_SCATTER = 4    # rise over scatter about those lines: false finds reach 2.9, real lifts start at 4.7
+FIT_POINTS = 12         # most points in the line on each side: usually 2 to 5 days, so drag is steady
+MIN_SIDE_POINTS = 4     # fewer points, or a burst of epochs published together, can't show
+MIN_SIDE_DAYS = 1       # the sinking or the scatter.  The shortest side of a kept lift is 1.16 days
+MIN_RISE_SCATTER = 4    # rise over scatter about those lines.  In the complete histories false
+                        # finds reach 2.9 and real lifts start at 4.7; near today it is less sure
 
 
 class Lift(NamedTuple):
@@ -29,7 +33,8 @@ def find_lifts(t_days, h_km) -> list[Lift]:
     """The lifts in a history sorted by time, oldest first.
 
     Rises fewer than about six points (two days) apart count as one lift.  A lift hidden
-    in a gap is found only if it outweighs the sinking during the gap.
+    in a gap is found only if it outweighs the sinking during the gap.  A new lift shows
+    up once there are four points and a day of tracking after it.
     """
     t, h = _drop_strays(np.asarray(t_days), np.asarray(h_km))
     climbs = _climbs(h)
@@ -40,6 +45,9 @@ def find_lifts(t_days, h_km) -> list[Lift]:
         last = climbs[i + 1][0] if i + 1 < len(climbs) else len(h) - 1
         before = slice(max(first, start - FIT_POINTS + 1), start + 1)
         after = slice(end, min(last, end + FIT_POINTS - 1) + 1)
+        if any(t[side].size < MIN_SIDE_POINTS or np.ptp(t[side]) < MIN_SIDE_DAYS
+               for side in (before, after)):
+            continue
         middle = (t[start] + t[end]) / 2
         h1, scatter1 = _height_at(middle, t[before], h[before])
         h2, scatter2 = _height_at(middle, t[after], h[after])
@@ -50,7 +58,10 @@ def find_lifts(t_days, h_km) -> list[Lift]:
 
 
 def _drop_strays(t, h):
-    """Leave out points well above or below the medians of both the points before and after."""
+    """Leave out points well above or below the medians of both the points before and after.
+
+    A lone real point after a long gap can be dropped too, if a lift follows it at once.
+    """
     if not h.size:
         return t, h
     medians = _running_median(np.pad(h, STRAY_POINTS, mode="edge"), STRAY_POINTS)
@@ -81,8 +92,7 @@ def _climbs(h) -> list[tuple[int, int]]:
 
 def _height_at(middle, t, h) -> tuple[float, float]:
     """Height carried along the points' own sinking to time middle, and their scatter (rms), km."""
-    # Drag only ever lowers the orbit.  Two points are too few to show how fast.
-    slope = min(0.0, np.polyfit(t - middle, h, 1)[0]) if t.size > 2 else 0.0
+    slope = min(0.0, np.polyfit(t - middle, h, 1)[0])   # drag only ever lowers the orbit
     heights = h - slope * (t - middle)
     height = np.median(heights)
     return float(height), float(np.sqrt(np.mean((heights - height) ** 2)))
