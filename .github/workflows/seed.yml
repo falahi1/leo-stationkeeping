@@ -1,0 +1,61 @@
+name: Seed tracking history
+
+# One-time download. Started by pushing a branch named seed-data; safe to push again,
+# because satellites that already have a history are skipped.
+on:
+  push:
+    branches: [seed-data]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tracking-data    # shared with the later collection job
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install numpy requests
+
+      - name: Check out the data branch, or start it
+        id: data
+        run: |
+          found=0
+          git ls-remote --exit-code --heads origin data || found=$?
+          if [ "$found" = 0 ]; then
+            git fetch --depth=1 origin data
+            git worktree add -B data data-branch FETCH_HEAD
+          elif [ "$found" = 2 ]; then       # no such branch
+            git worktree add --orphan -b data data-branch
+          else
+            exit "$found"                   # couldn't ask: don't download it all again
+          fi
+
+      - name: Download histories and catalogue
+        run: python -m orbitkeeper.seed --data data-branch
+        env:
+          PYTHONPATH: src
+          SPACETRACK_USER: ${{ secrets.SPACETRACK_USER }}
+          SPACETRACK_PASS: ${{ secrets.SPACETRACK_PASS }}
+
+      - name: Commit what was downloaded
+        if: always() && steps.data.outcome == 'success'
+        working-directory: data-branch
+        run: |
+          if [ ! -f README.md ]; then
+            printf '%s\n' '# Collected tracking data' '' \
+              'Written by the workflows on `main`.' '' \
+              'Orbit data: U.S. Space Command, via Space-Track.org.' > README.md
+          fi
+          git add -A -- . ':!*.tmp'     # a killed job can leave one behind
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add tracking history"
+            git push origin data
+          fi
