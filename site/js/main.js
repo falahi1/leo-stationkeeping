@@ -1,16 +1,20 @@
-// Puts the page together.  Every later section can listen for the `pick` event on document: its
+// Puts the page together.  Every section below the globe listens for the `pick` event on document: its
 // detail is the id of the picked satellite, or null when none is.
+import { ageText, orbitsDay } from './about.js';
 import { data } from './data.js';
 import { viewText } from './describe.js';
 import { createDetails } from './details.js';
 import { $, setText, still } from './dom.js';
+import { longDate, msToDay } from './format.js';
 import { latLon, size } from './geometry.js';
 import { createGlobe } from './globe.js';
 import { createHistory } from './history.js';
+import { createLife } from './life.js';
 import { LiveTime } from './livetime.js';
 import { createPicker } from './picker.js';
 import { createPositions } from './positions.js';
 import { prepare } from './satellites.js';
+import { createSimulator } from './simview.js';
 import { createTimebar, liveSource } from './timebar.js';
 
 function trouble(text) {
@@ -29,6 +33,18 @@ function showWithoutSatellites() {
   createGlobe({ satellites: [], positions: { at: () => null, state: () => 'unknown' }, time, far: null,
     onDot: nothing, onTick: nothing, onReplay: nothing, onView: nothing, onOver: () => time.setWindow(Date.now()), onFail: showNoGlobe });
 }
+
+/** The date of the orbits, in "About this globe" and in "About this project", and a warning if it is old. */
+function showOrbitsDate(satellites) {
+  const day = orbitsDay(satellites), old = ageText(day, msToDay(Date.now()));
+  if (day === null) return;
+  for (const id of ['orbits-updated', 'about-updated']) {
+    $(id).textContent = `Orbits updated ${longDate(day)}.`;
+    $(id).hidden = false;
+  }
+  if (old) trouble(old);
+}
+
 const showNoGlobe = message => { $('no-globe').textContent = message; };
 
 function show(found) {
@@ -119,6 +135,11 @@ function show(found) {
   });
 
   if (found.missing.includes('far')) trouble("The positions of James Webb and the Moon couldn't be loaded, so they aren't on the globe.");
+  createLife({ found, byId, data });
+  createSimulator({ found, satellites, byId, data });
+  data.sun();                   // for the sections below, so that they are ready at the first pick
+  data.check();
+  showOrbitsDate(satellites);
   $('satellite-count').textContent = satellites.length;
   describeView();
   timebar.use(live);

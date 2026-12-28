@@ -13,6 +13,7 @@
   --edge-strong: #868d97;
   --hover: #f1f3f5;
   --tracked: #d9480f;
+  --model: #1f5fae;
   --font: "Hanken Grotesk", system-ui, sans-serif;
   --side: max(24px, calc((100vw - 1320px) / 2 + 24px));
   --stage-height: clamp(660px, 100svh, 1000px);
@@ -421,6 +422,157 @@ nav a:hover { color: var(--ink); }
 .free .replay-box { min-width: 172px; padding: 9px 16px 11px; transform: none; transition: none; }
 .free .replay-box b { font-size: 27px; }
 
+/* --- the sections below the globe --- */
+
+.part {
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
+  margin: 20px var(--side) 0;
+  padding-top: 36px;
+  border-top: 1px solid var(--rule);
+}
+.part:last-child { padding-bottom: 64px; }
+.part:focus { outline: none; }
+.part h2 { margin: 0 0 14px; font-size: 32px; line-height: 1.18; letter-spacing: -.025em; }
+.part p { max-width: 42ch; margin: 0; }
+.part a { color: inherit; }
+.part details { margin-top: 18px; }
+.part details ul { max-width: 66ch; margin: 8px 0; padding-left: 20px; }
+.part details li { margin: 4px 0; }
+.part details p { max-width: 66ch; margin: 10px 0; }
+.part .answer { max-width: none; margin: 0 0 4px; font-size: 22px; font-weight: 600; line-height: 1.3; }
+.part .note { margin: 14px 0 0; font-size: 16px; color: var(--ink-soft); }
+.part .note:empty { display: none; }
+.part .caption { max-width: none; margin-top: 10px; }
+
+.numbers { max-width: 480px; margin: 4px 0 0; }
+.numbers:empty { display: none; }
+.numbers div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 92px;
+  align-items: baseline;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.numbers div:first-child { padding-top: 0; }
+.numbers dt { color: var(--ink-soft); }
+.numbers dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.numbers dd:last-child { font-weight: 400; text-align: right; }
+#life-why { max-width: 60ch; }
+
+#about p + p { margin-top: 10px; }
+.points { max-width: 700px; margin: 0; }
+.points div { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 4px 24px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
+.points div:first-child { padding-top: 3px; }
+.points dt { font-weight: 600; }
+.points dd { margin: 0; }
+
+/* --- the simulator: its form --- */
+
+.field-name, .simulator legend { padding: 0; font-size: 17px; font-weight: 600; }
+.field-name { display: block; margin-top: 22px; }
+.simulator legend { margin-bottom: 7px; }
+.simulator fieldset { min-width: 0; margin: 22px 0 0; padding: 0; border: 0; }
+#sim-form .note { max-width: none; margin-top: 8px; font-size: 15.5px; }
+#sim-satellite { width: 100%; height: 44px; margin: 7px 0 0; padding: 0 9px; font-size: 16px; border-color: var(--edge-strong); }
+#sim-start { margin-top: 8px; }
+#sim-form details { margin-top: 6px; }
+.number-fields { display: grid; grid-template-columns: minmax(0, 1fr) 116px; align-items: center; gap: 8px 12px; margin: 10px 0 8px; }
+.number-fields input {
+  width: 100%;
+  height: 38px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--edge-strong);
+  border-radius: 9px;
+}
+
+/* Two choices side by side: radio buttons under their labels. */
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--edge-strong); border-radius: 10px; }
+.choice label { position: relative; cursor: pointer; }
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choice span { display: block; padding: 8px 6px; font-size: 16px; text-align: center; border-radius: 7px; }
+.choice label:hover span { background: var(--hover); }
+.choice input:checked + span { color: #fff; background: var(--ink); }
+.choice input:disabled { cursor: default; }
+.choice input:disabled + span { color: #6d747e; background: none; }
+.choice input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+.slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 14px 0 0; }
+.slider output { font-weight: 600; font-variant-numeric: tabular-nums; }
+.slider input { grid-column: 1 / -1; width: 100%; height: 28px; margin: 0; accent-color: var(--ink); cursor: pointer; touch-action: pan-y; }
+
+.run { width: 100%; height: 48px; margin-top: 24px; font-size: 17px; font-weight: 600; color: #fff; background: var(--ink); border-color: var(--ink); }
+.run:hover { background: #30353d; border-color: #30353d; }
+.run:active { background: #464c55; }
+
+/* --- the simulator: its result --- */
+
+.result { min-width: 0; transition: opacity .2s; }
+.result.old { opacity: .38; }
+.result.running .after-run { visibility: hidden; }
+#sim-headline { min-height: 1.3em; }
+#sim-headline:focus { outline: none; }
+#sim-say { max-width: 64ch; min-height: 4.7em; margin-bottom: 16px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 15.5px; }
+.part .legend { max-width: none; margin-bottom: 8px; }
+.legend i { display: inline-block; width: 18px; height: 4px; margin-right: 7px; vertical-align: middle; border-radius: 2px; }
+.legend .tracked { background: var(--tracked); }
+.legend .model { background: var(--model); }
+.part .chart-name { margin-bottom: 4px; font-size: 15px; font-weight: 600; }
+
+.sim-chart.pickable { cursor: pointer; }
+.sim-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sim-chart text, #lift-drawing text { font: 14px var(--font); fill: var(--ink-soft); }
+.sim-chart .strong { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.sim-chart .grid { stroke: #e8eaec; }
+.sim-chart .now { stroke: #7f8691; stroke-dasharray: 3 4; }
+.sim-chart path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.sim-chart .tracked { stroke: var(--tracked); }
+.sim-chart .tracked.wide { stroke-width: 4.5; }
+.sim-chart .model { stroke: var(--model); }
+.sim-chart .lift-dot { fill: var(--model); stroke: #fff; stroke-width: 1.5; }
+.sim-chart .lift-dot.picked { fill: var(--ink); }
+.sim-chart .tip-dot { fill: var(--model); stroke: #fff; stroke-width: 2; }
+.sim-chart .fuel-out { fill: #fff; stroke: var(--ink); stroke-width: 2.5; }
+
+.fuel { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 14px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+.fuel div { height: 10px; overflow: hidden; background: #e8eaec; border-radius: 5px; }
+.fuel i { display: block; height: 100%; background: #465264; border-radius: 5px; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0 0; }
+
+.lift { display: grid; grid-template-columns: 250px minmax(0, 1fr); align-items: center; gap: 28px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--rule); }
+#lift-drawing svg { display: block; width: 100%; max-width: 272px; margin: auto; }
+#lift-drawing circle { fill: none; }
+#lift-drawing .earth-disc { fill: #dfe8f1; }
+#lift-drawing .old-orbit { stroke: #9aa1ab; stroke-width: 1.5; }
+#lift-drawing .new-orbit { stroke: var(--model); stroke-width: 2.2; }
+#lift-drawing .transfer { fill: none; stroke: var(--tracked); stroke-width: 2.2; stroke-dasharray: 6 4; }
+#lift-drawing .burn { fill: var(--ink); }
+#lift-drawing .burn-number { font-weight: 600; fill: #fff; }
+#lift .answer { font-size: 18px; }
+#lift-burns { margin: 8px 0 0; padding: 0; list-style: none; counter-reset: burn; font-variant-numeric: tabular-nums; }
+#lift-burns li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 8px; padding: 7px 0; border-bottom: 1px solid var(--rule); counter-increment: burn; }
+#lift-burns li::before { content: counter(burn); }
+#lift-burns .total::before { content: ""; }
+#lift-burns b { font-weight: 600; }
+#lift-compare { max-width: none; margin-top: 10px; font-size: 16px; }
+#lift-count { padding: 0 4px; font-size: 15.5px; font-variant-numeric: tabular-nums; }
+
+#sim-table { width: 100%; max-width: 640px; margin: 22px 0 14px; font-size: 16.5px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+#sim-table th, #sim-table td { padding: 9px 0 9px 12px; font-weight: 400; text-align: right; border-bottom: 1px solid var(--rule); }
+#sim-table :is(td, thead th) { white-space: nowrap; }
+#sim-table thead :is(th, td) { padding-top: 0; color: var(--ink-soft); }
+#sim-table tbody th { padding-left: 0; color: var(--ink-soft); text-align: left; }
+#sim-table td:last-child { font-weight: 600; }
+.part #sim-labels { margin-top: 16px; }
+
 /* --- phones and narrow windows: one column --- */
 
 @media (max-width: 900px) {
@@ -463,6 +615,15 @@ nav a:hover { color: var(--ink); }
   .replay-box b { font-size: 25px; }
   .free .replay-box { min-width: 0; padding: 6px 11px 8px; font-size: 13px; }
   .free .replay-box b { font-size: 21px; }
+
+  .part { grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 32px; padding-top: 28px; }
+}
+
+@media (max-width: 640px) {
+  .points div, .lift { grid-template-columns: minmax(0, 1fr); }
+  .lift { gap: 14px; }
+  #sim-say { min-height: 7.5em; }
+  #sim-table, #lift-burns li { font-size: 15.5px; }
 }
 
 /* Too narrow for the slider to share a line. */
@@ -474,11 +635,12 @@ nav a:hover { color: var(--ink); }
 /* Room for fingers. */
 @media (pointer: coarse) {
   button, .suggestions button, .shown button, .controls button, .dates button, #clear-filters { min-height: 44px; }
-  select, #speed, .choices select, .dates input { height: 44px; }
+  select, #speed, .choices select, .dates input, .number-fields input, .slider input { height: 44px; }
   .controls input { height: 44px; }
   .controls .play, .controls .info-button, .close { min-width: 44px; }
   .close { width: 44px; height: 44px; top: -6px; right: -6px; }
   .filters label, .option { min-height: 44px; }
+  .choice span { padding: 10px 6px; }
   .shown p button { min-width: 44px; }
   summary { padding: 11px 0; }
   nav a { margin: -10px -4px; padding: 10px 4px; }

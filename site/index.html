@@ -16,6 +16,7 @@
 <section class="hero" id="hero" aria-label="Satellites">
 
 <nav aria-label="Links">
+  <a href="#about">About</a>
   <a href="https://github.com/falahi1/leo-stationkeeping">Code</a>
 </nav>
 
@@ -110,6 +111,7 @@
       <p>Positions are worked out from real published orbits. Heights are to scale, and night is where it's really night.</p>
       <p>There are <span id="satellite-count"></span> satellites here, not everything in orbit.</p>
       <p>Orbit data: U.S. Space Command, via <a href="https://www.space-track.org">Space-Track.org</a>. Sun activity: NOAA, and CelesTrak for past values. Satellite purposes: data from GCAT (J. McDowell, <a href="https://planet4589.org/space/gcat/">planet4589.org/space/gcat</a>). Earth images: NASA. James Webb and Moon positions: NASA JPL.</p>
+      <p id="orbits-updated" hidden></p>
     </div>
     <div class="controls">
       <button type="button" class="play" id="play" aria-label="Play"></button>
@@ -131,6 +133,149 @@
   </div>
 </div>
 
+</section>
+
+<section class="part" id="life" aria-labelledby="life-title" hidden>
+  <div>
+    <h2 id="life-title">How long will it last?</h2>
+    <p class="answer" id="life-when"></p>
+    <p id="life-say"></p>
+    <p class="caption" id="life-label"></p>
+  </div>
+  <div>
+    <dl class="numbers" id="life-numbers"></dl>
+    <p class="note" id="life-why"></p>
+    <details id="life-trust"><summary>How far can you trust this?</summary>
+      <p>When I built this in December 2026, I tried the method on 27 satellites, using only the tracking available at an earlier time. 14 had come down since then and 13 were still up.</p>
+      <ul>
+        <li>About a month ahead, it was right to within 20%.</li>
+        <li>Three months to a year ahead, the real time was anywhere from a third to twice the best guess.</li>
+      </ul>
+      <p>The range uses those errors, plus high and low forecasts for the Sun. NOAA gives both until about 2030. After that I use CelesTrak's long-range estimate, with 20% either way assumed. It leaves out solar storms and any future lifts.</p>
+      <p>The page also checks itself each time its data is updated:</p>
+      <ul>
+        <li id="trust-along">I take each satellite's drag from its last 60 days and try it on the tracking before that. The drop came within 25% for <span id="trust-along-result"></span>.</li>
+        <li id="trust-ahead">A harder test starts in the past, uses only the tracking known then, and runs forward with the Sun's real activity. <span id="trust-ahead-result"></span></li>
+        <li id="trust-scope">These tests cover only the satellites with enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity.</li>
+        <li id="trust-lost" hidden>The results of these checks couldn't be loaded.</li>
+      </ul>
+      <p>The forecast starts from NOAA's prediction for the Sun. In December 2026 that was above what had just been measured, which made the best guess roughly 3 to 19 days early.</p>
+    </details>
+  </div>
+</section>
+
+<section class="part" id="upkeep" aria-labelledby="upkeep-title" hidden>
+  <div>
+    <h2 id="upkeep-title">What does it take to stay up?</h2>
+    <p class="answer" id="upkeep-when"></p>
+    <p id="upkeep-say"></p>
+    <p class="note" id="upkeep-source"></p>
+  </div>
+</section>
+
+<section class="part simulator" id="simulator" aria-labelledby="sim-title" hidden>
+  <div>
+    <h2 id="sim-title">Run it yourself</h2>
+    <p>Pick a satellite, replay its tracked past or fly it from today, and see how long the fuel lasts.</p>
+    <p class="note" id="sim-wait" role="status"></p>
+    <div id="sim-form" hidden>
+      <label class="field-name" for="sim-satellite">Satellite</label>
+      <select id="sim-satellite"></select>
+      <p class="note" id="sim-note"></p>
+      <p id="sim-start"></p>
+      <details id="sim-numbers"><summary>Change the numbers</summary>
+        <div class="number-fields" id="sim-fields"></div>
+        <button type="button" id="sim-reset" hidden>Put the real numbers back</button>
+      </details>
+      <fieldset><legend>Dates</legend>
+        <div class="choice">
+          <label><input type="radio" name="sim-when" id="sim-past"><span id="sim-past-label"></span></label>
+          <label><input type="radio" name="sim-when" id="sim-now"><span id="sim-now-label"></span></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Burns</legend>
+        <div class="choice">
+          <label><input type="radio" name="sim-burns" id="sim-real" aria-describedby="sim-why-mine"><span>The real ones</span></label>
+          <label><input type="radio" name="sim-burns" id="sim-mine"><span>My rules</span></label>
+        </div>
+        <p class="note" id="sim-why-mine"></p>
+        <div id="sim-rules">
+          <div class="slider"><label for="sim-lowest">Never below</label><output id="sim-lowest-value" for="sim-lowest"></output><input type="range" id="sim-lowest" min="300" max="700" step="1"></div>
+          <div class="slider"><label for="sim-raise">Each lift</label><output id="sim-raise-value" for="sim-raise"></output><input type="range" id="sim-raise" min="1" max="30" step="0.1"></div>
+        </div>
+      </fieldset>
+      <fieldset><legend>Transfer</legend>
+        <div class="choice">
+          <label><input type="radio" name="sim-transfer" id="sim-hohmann"><span>Hohmann</span></label>
+          <label><input type="radio" name="sim-transfer" id="sim-bielliptic"><span>Bi-elliptic</span></label>
+        </div>
+        <p class="note">For small lifts like these, bi-elliptic always costs more.</p>
+        <div class="slider" id="sim-detour"><label for="sim-beyond">Climbs past the target by</label><output id="sim-beyond-value" for="sim-beyond"></output><input type="range" id="sim-beyond" min="5" max="200" step="5"></div>
+      </fieldset>
+      <button type="button" class="run" id="sim-run">Run again</button>
+      <p class="note" id="sim-status" role="status"></p>
+    </div>
+  </div>
+
+  <div class="result" id="sim-result" hidden>
+    <p class="answer" id="sim-headline" tabindex="-1"></p>
+    <p class="after-run" id="sim-say"></p>
+    <p class="legend" id="sim-legend"></p>
+    <p class="chart-name">Height, km</p>
+    <div class="sim-chart" id="sim-chart"></div>
+    <div class="fuel"><span>Fuel</span><div aria-hidden="true"><i id="sim-fuel-bar"></i></div><span id="sim-fuel"></span></div>
+    <div class="after-run">
+      <div class="buttons">
+        <button type="button" id="sim-more">Keep going into the future</button>
+        <button type="button" id="sim-lift" aria-expanded="false" aria-controls="lift">See one lift up close</button>
+      </div>
+      <div class="lift" id="lift" hidden>
+        <div id="lift-drawing"></div>
+        <div>
+          <p class="answer" id="lift-title" aria-live="polite"></p>
+          <ol id="lift-burns"></ol>
+          <p id="lift-compare"></p>
+          <div class="buttons">
+            <button type="button" id="lift-previous" aria-label="Previous lift">Previous</button>
+            <span id="lift-count"></span>
+            <button type="button" id="lift-next" aria-label="Next lift">Next</button>
+            <button type="button" id="lift-close">Close</button>
+          </div>
+          <p class="caption"><span class="tag">Calculated</span> Heights are stretched in the drawing.</p>
+        </div>
+      </div>
+      <table id="sim-table"></table>
+      <p class="caption" id="sim-labels"></p>
+      <details><summary>How is this worked out?</summary>
+        <ul>
+          <li>The model is a circular orbit slowed by the air. It uses a standard table of air density, scaled by the Sun's radio output each day.</li>
+          <li>Each satellite's drag comes from its last two months of tracking. In a replay that starts earlier, everything before that is a test on dates the drag wasn't fitted to.</li>
+          <li>With the real burns, the lift dates and heights come from tracking. Only the drops between them are the model's.</li>
+          <li>Left alone it does worse. In December 2026 I replayed NUSAT-26's lifts without correcting the height, and it was 13 km too low after a year. A satellite that is a little too low meets thicker air, so the error grows. That's why operators keep checking the tracking.</li>
+          <li>The fit isn't always this good. On 27 December 2026 the replay of NUSAT-37 ended about 21 km too high, the worst of the 14 satellites with real burns.</li>
+          <li id="wider-test"></li>
+          <li>Masses are from GCAT, and the Space Station's is from NASA. Area is worked out from the drag, with a drag coefficient of 2.2 assumed.</li>
+          <li>The Sun's past activity is from CelesTrak. Its future is NOAA's forecast until about 2030, then CelesTrak's.</li>
+          <li>Fuel comes from the rocket equation. It leaves out steering, dodging debris and fuel used before the run starts, so the real fuel would run out sooner.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="part" id="about" tabindex="-1" aria-labelledby="about-title">
+  <div>
+    <h2 id="about-title">About this project</h2>
+    <p>Built by <a href="https://github.com/falahi1">Fazley Alahi</a>.</p>
+    <p>A model of low orbits, checked against what real satellites did.</p>
+    <p class="note" id="about-updated" hidden></p>
+  </div>
+  <dl class="points">
+    <div><dt>Worked out by hand</dt><dd>The push a lift needs, and the drag force on a satellite.</dd></div>
+    <div><dt>Done with help</dt><dd>I used Claude Code to write the code and design the page.</dd></div>
+    <div><dt>What went wrong</dt><dd>My first table of air density was wrong, so the drag was too. I replaced it with Vallado's published one and added tests. I compared one date, using the Sun's real activity that week. The new table gave a drop of 0.107 km a day <span class="tag">Calculated</span>, and tracking showed 0.115 <span class="tag real">Real</span>.</dd></div>
+    <div><dt>What it leaves out</dt><dd>Steering, dodging debris, solar storms, and any fuel used before the runs start.</dd></div>
+  </dl>
 </section>
 </main>
 </body>
