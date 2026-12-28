@@ -54,8 +54,7 @@ def contents(folder):
 @pytest.mark.parametrize("client, error", [
     (FakeClient(error=SpaceTrackError("down")), SpaceTrackError),
     (FakeClient([]), SpaceTrackError),                              # an empty reply
-    (FakeClient([orbit(20580), orbit(25544, "not a date")]), ValueError),     # fails in merge
-    (FakeClient([orbit(20580), {"NORAD_CAT_ID": "25544"}]), KeyError),
+    (FakeClient([orbit(20580), orbit(25544, "not a date"), {"NORAD_CAT_ID": "1"}]), SpaceTrackError),  # most are bad
 ])
 def test_a_failure_changes_no_file(tmp_path, client, error):
     before = contents(stored(tmp_path))
@@ -83,6 +82,29 @@ def test_a_reply_updates_latest_and_the_histories(tmp_path):
     # 100123 has no history: making one would stop the seed downloading its past
     assert sorted(contents(tmp_path)) == ["history", "history/20580.csv",
                                           "history/25544.csv", "latest.json"]
+
+
+@pytest.mark.parametrize("bad", [
+    orbit(25544, None), orbit(25544, ""), orbit(25544, "not a date"), orbit(25544, "2026-12-27T06:00:00Z"),
+    orbit(25544, MEAN_MOTION="0"), orbit(25544, MEAN_MOTION="-1"), orbit(25544, MEAN_MOTION="nan"),
+    orbit(25544, MEAN_MOTION=None), {"NORAD_CAT_ID": "25544"}, orbit("x25544"), None,
+])
+def test_a_bad_record_is_skipped_and_named(tmp_path, capsys, bad):
+    client = FakeClient([bad, orbit(20580), orbit(100123)])
+    assert collect.run(client, stored(tmp_path), NOW) == 1
+    latest = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
+    assert [o["NORAD_CAT_ID"] for o in latest["orbits"]] == ["20580", "100123"]
+    assert len(store.epochs(tmp_path, 20580)) == 2 and len(store.epochs(tmp_path, 25544)) == 1
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith("Skipped a bad record") and ("25544" in line or bad is None)
+
+
+def test_the_date_a_satellite_came_down_is_kept_if_sent(tmp_path):
+    records = [orbit(20580, DECAY_DATE=None), orbit(25544, DECAY_DATE="2026-12-26"), orbit(100123)]
+    collect.run(FakeClient(records), stored(tmp_path), NOW)
+    orbits = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))["orbits"]
+    assert [o.get("DECAY_DATE") for o in orbits] == [None, "2026-12-26", None]
+    assert "DECAY_DATE" not in orbits[0]
 
 
 def test_a_satellite_sent_twice_is_not_a_failure(tmp_path):

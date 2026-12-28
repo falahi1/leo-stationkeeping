@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from orbitkeeper import build, decay, far, seed, store, sun
 from orbitkeeper.lifts import Lift, find_lifts
+from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M
 from propagator import atm_density
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -189,7 +190,7 @@ def test_lifts_of_the_last_12_months_are_counted_across_new_year():
 def test_james_webb_is_placed_from_far_json(site):
     webb = by_id(site)[WEBB]
     assert webb["orbit"] is None and webb["far"] == "webb" and webb["launched"] == "2021-12-25"
-    assert len(read(site / "far.json")["webb"]["km"]) == 26
+    assert len(read(site / "far.json")["webb"]["km"]) == 61
 
 
 # --- which orbits are used ---
@@ -220,6 +221,66 @@ def test_no_current_orbits_at_all_is_an_error_that_keeps_the_old_site(tmp_path):
     with pytest.raises(build.BuildError, match="14 days"):
         build.build(data, tmp_path / "out", NOW + timedelta(days=30), Session())
     assert {p.name: p.read_bytes() for p in (tmp_path / "out").glob("*.json")} == before
+
+
+# --- satellites that have come down ---
+
+@pytest.mark.parametrize("decay_date, listed", [
+    ("2026-12-26", False), (None, True), ("", True), ("soon", True)])
+def test_a_satellite_with_a_decay_date_is_left_out(tmp_path, decay_date, listed):
+    data = small_data(tmp_path / "data", orbit(NUSAT26, EPOCH="2026-12-27T17:00:00", DECAY_DATE=decay_date))
+    build.build(data, tmp_path / "out", NOW, Session())
+    assert (NUSAT26 in by_id(tmp_path / "out")) is listed
+
+
+def low_orbits(own_t, height_km, others_t=360.0):
+    """One satellite and four other low ones, by the days of their newest orbits."""
+    def at(t, km):
+        n = math.sqrt(MU_M3_S2 / (km * 1000 + R_EARTH_M) ** 3) * 86400 / 2 / math.pi
+        return {"EPOCH": (store.ORIGIN + timedelta(days=t)).isoformat(), "MEAN_MOTION": str(n)}
+    high = {"EPOCH": "2026-12-30T00:00:00", "MEAN_MOTION": "0.378"}         # like Chandra, dated ahead
+    return {"1": at(own_t, height_km), "high": high, **{f"other{i}": at(others_t, 500) for i in range(4)}}
+
+
+@pytest.mark.parametrize("silent_days, height_km, B, down", [
+    (0, 170, 0.03, False),          # still tracked, however low
+    (0.1, 180, 0.03, False),
+    (3, 180, 0.03, True),           # nothing for three days, and it had hours left
+    (3, 250, 0.03, False),          # a gap in the tracking: it can't have come down yet
+    (13, 200, None, True),          # no drag known: the least there is still brings it down
+    (13, 350, None, False),
+    (13, 150, 0.03, True),          # already under the height where a run stops
+])
+def test_a_satellite_that_must_have_come_down(silent_days, height_km, B, down):
+    studies = {"1": {"forecast": {"B": B} if B else {"reason": "odd"}}}
+    orbits = low_orbits(360 - silent_days, height_km)
+    assert build._come_down(orbits, studies, SUN) == ({"1"} if down else set())
+
+
+def test_a_late_orbit_of_a_high_enough_satellite_is_not_a_fall():
+    # Whatever the rounding of the times: t + (usual - t) isn't always usual.
+    for t in np.random.default_rng(0).uniform(-3, -1, 60):
+        assert build._come_down(low_orbits(t, 480, others_t=0.3), {}, SUN) == set()
+
+
+def test_an_outage_brings_nothing_down():
+    # No new orbits for anyone: the clock says two weeks, the other satellites say none.
+    studies = {"1": {"forecast": {"B": 0.03}}}
+    assert build._come_down(low_orbits(346, 180, others_t=346), studies, SUN) == set()
+
+
+def test_one_that_came_down_is_left_out_everywhere(tmp_path, capsys):
+    data = small_data(tmp_path / "data")
+    latest = read(data / "latest.json")
+    for r in latest["orbits"]:
+        if r["NORAD_CAT_ID"] == "60500":
+            r.update(low_orbits(350, 170)["1"])
+    (data / "latest.json").write_text(json.dumps(latest))
+    build.build(data, tmp_path / "out", NOW, Session())
+    out = tmp_path / "out"
+    assert "60500" not in by_id(out) and "60500" not in read(out / "forecasts.json")
+    assert not (out / "heights" / "60500.json").exists() and len(by_id(out)) > 5
+    assert "60500 has come down" in capsys.readouterr().err
 
 
 # --- a satellite whose tracking can't be used ---
@@ -753,12 +814,12 @@ def test_far_positions(tmp_path):
     assert d["moon"]["t"][1] - d["moon"]["t"][0] == pytest.approx(4 / 24, abs=2e-6)
 
 
-def test_webb_is_covered_for_48_hours_whatever_the_minute(tmp_path):
+def test_webb_is_covered_for_nearly_five_days_whatever_the_minute(tmp_path):
     now = NOW + timedelta(minutes=59, seconds=59)
     assert far.fetch(tmp_path, Session(), now) == []
     t = far.load(tmp_path)["webb"]["t"]
     today = (now.replace(tzinfo=None) - store.ORIGIN).total_seconds() / 86400
-    assert t[0] <= today and t[-1] >= today + 2
+    assert t[0] <= today and t[-1] >= today + 4.95
 
 
 def rows_with(column, value, row=1):

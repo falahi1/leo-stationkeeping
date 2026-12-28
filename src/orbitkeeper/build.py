@@ -37,9 +37,11 @@ from scipy.stats import theilslopes
 
 import propagator
 from orbitkeeper import decay, far, lifts, seed, store, sun
-from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M
+from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M, height_km
 
 MAX_AGE = timedelta(days=14)    # an older latest orbit: down, or lost.  Also the most a date may lead
+LOW_REV_DAY = 11                # laps a day: more than this is a low orbit, as in site/js/satellites.js
+LEAST_B = 0.007                 # m2/kg, the least drag found in the 253 histories
 WEBB = "50463"                  # its Space-Track orbit dates from launch week
 # What the page needs to place a satellite; each must be a number.
 ELEMENTS = ("MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE", "ARG_OF_PERICENTER",
@@ -98,6 +100,11 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     catalogue = {r["NORAD_CAT_ID"]: r
                  for r in json.loads((data / "catalogue.json").read_text(encoding="utf-8"))}
     studies = _studies(data, satellites, catalogue, f107, now, workers)
+    down = _come_down(orbits, studies, f107)
+    for i in sorted(down):
+        print(f"{i} has come down by now, going by its last orbit, so it is left out", file=sys.stderr)
+    satellites = [s for s in satellites if s["id"] not in down]
+    studies = {i: study for i, study in studies.items() if i not in down}
 
     new = out.with_name(out.name + ".tmp")
     try:
@@ -152,18 +159,46 @@ def _dumps(content) -> str:
 
 
 def _current_orbits(records, now) -> dict[str, dict]:
-    """The newest usable orbit of each satellite, leaving out those too old to trust."""
-    newest = {}
+    """The newest usable orbit of each satellite, leaving out those too old to trust, and those
+    that Space-Track gives a day of coming down for."""
+    newest, down = {}, set()
     for r in records:
         try:
             i = r["NORAD_CAT_ID"]
+            if _day_in(r, "DECAY_DATE"):
+                down.add(i)
             epoch = datetime.fromisoformat(r["EPOCH"]).replace(tzinfo=timezone.utc)
             usable = float(r["MEAN_MOTION"]) > 0 and all(math.isfinite(float(r[e])) for e in ELEMENTS)
         except (KeyError, TypeError, ValueError):
             continue
         if usable and abs(now - epoch) <= MAX_AGE and (i not in newest or epoch > newest[i][0]):
             newest[i] = epoch, r
-    return {i: r for i, (_, r) in newest.items()}
+    return {i: r for i, (_, r) in newest.items() if i not in down}
+
+
+def _come_down(orbits, studies, f107) -> set[str]:
+    """The satellites that must have come down since their newest orbit.
+
+    Orbits stop when a satellite comes down, but also when Space-Track has an outage.  So the
+    time gone by is up to the middle one of the low satellites' newest orbits, not up to now.
+    (Not up to the newest of all: some orbits, such as Chandra's, are dated a day ahead.)
+    A satellite is down if even the slow case of the forecast ends within that time.
+    """
+    low = {i: ((datetime.fromisoformat(r["EPOCH"]) - store.ORIGIN) / timedelta(days=1),
+               height_km(float(r["MEAN_MOTION"])))
+           for i, r in orbits.items() if float(r["MEAN_MOTION"]) > LOW_REV_DAY}
+    if not low:
+        return set()
+    usual_t = float(np.median([t for t, _ in low.values()]))
+    slower, case = decay.NEAR["late"]
+    down = set()
+    for i, (t, h) in low.items():
+        if t < usual_t:
+            B = studies.get(i, {}).get("forecast", {}).get("B", LEAST_B)
+            _, path = decay.sink(h, t, usual_t - t, B * slower, lambda t: f107.forecast(t, case))
+            if path[-1] < decay.STOP_KM + 1:        # it stops there, give or take rounding
+                down.add(i)
+    return down
 
 
 def _satellites_json(satellites, catalogue, orbits, studies, now):
@@ -176,17 +211,17 @@ def _satellites_json(satellites, catalogue, orbits, studies, now):
         rows.append({
             **{k: s[k] for k in ("id", "name", "family", "purpose", "kind", "operator")},
             **{k: float(s[k]) if s[k] else None for k in ("mass_kg", "dry_mass_kg")},
-            "owner": listed.get("COUNTRY"), "launched": _launch_date(listed), "site": listed.get("SITE"),
+            "owner": listed.get("COUNTRY"), "launched": _day_in(listed, "LAUNCH"), "site": listed.get("SITE"),
             "has_history": i in studies, "lifts": len(lift_days),
             "lifts_12_months": sum(t >= built_day - 365 for t in lift_days),
             "orbit": None if i == WEBB else orbits[i], **({"far": "webb"} if i == WEBB else {})})
     return {"built": now.isoformat(timespec="seconds"), "satellites": rows}
 
 
-def _launch_date(listed) -> str | None:
-    """The launch date in a catalogue record, or None if it has none that can be read."""
+def _day_in(record, name) -> str | None:
+    """A date in a Space-Track record, or None if it has none that can be read."""
     try:
-        return date.fromisoformat(listed["LAUNCH"]).isoformat()
+        return date.fromisoformat(record[name]).isoformat()
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -246,7 +281,7 @@ def _studies(data, satellites, catalogue, f107, now, workers) -> dict[str, dict]
     jobs, failed = [], {}
     for s in satellites:
         i = s["id"]
-        due = _history_due(_launch_date(catalogue.get(i, {})))
+        due = _history_due(_day_in(catalogue.get(i, {}), "LAUNCH"))
         if store.history_path(data, i).exists():
             jobs.append((data, i, f107, due))
         elif s["history"] == "1" and now.replace(tzinfo=None) > due:

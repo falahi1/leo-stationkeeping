@@ -1,6 +1,6 @@
 """Where James Webb and the Moon are, from NASA JPL Horizons.  Kept in <folder>/far.json.
 
-Webb for at least the next 48 hours, and the Moon for 28 days, a little over one lap, so that its
+Webb for nearly five days, so that a few missed builds don't lose it, and the Moon for 28 days, a little over one lap, so that its
 path can be drawn.  Positions are km from the Earth's centre in the ICRF, whose axes are
 fixed in space: x towards the March equinox and z towards the north pole of 2000.
 t is in days since 1 January 2026 UTC.
@@ -21,7 +21,7 @@ TIMEOUT_S = 60
 # positions, and the distances believed, km.  The Moon keeps to 356,400 to 406,700 km.  Webb
 # circles a point 1.5 million km away, up to about 830,000 km from it and mostly sideways: our
 # limits are wide around that.
-BODIES = {"webb": ("-170", 50, 2, (1.0e6, 2.0e6)), "moon": ("301", 28 * 24, 4, (350e3, 410e3))}
+BODIES = {"webb": ("-170", 120, 2, (1.0e6, 2.0e6)), "moon": ("301", 28 * 24, 4, (350e3, 410e3))}
 JD_ORIGIN = 2461041.5           # Julian date of store.ORIGIN
 TDB_MINUS_UTC_S = 69.184        # 32.184 s + 37 leap seconds, unchanged since 2017
 NONE = {"retrieved_utc": None, "webb": None, "moon": None}
