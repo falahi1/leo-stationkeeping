@@ -19,21 +19,22 @@ const clean = result => { const text = words(result); assert.doesNotMatch(text, 
 const row = (result, name) => simStory(result).table.rows.find(r => r[0].startsWith(name)).slice(1);
 
 test('the list: those with real lifts, and the rest', () => {
-  const sats = [{ id: 'a', lifts: 4 }, { id: 'b', lifts: 3 }, { id: 'c', lifts: 9 }, { id: 'd', lifts: 0 }];
-  const { lifted, others } = runnable(sats, { a: { B: 0.01 }, b: { B: 0.01 }, c: { reason: 'short' } });
-  assert.deepEqual([lifted.map(s => s.id), others.map(s => s.id)], [['a'], ['b']]);
+  const B = 0.01, sats = [{ id: 'a', lifts: 4, mass_kg: 5 }, { id: 'b', lifts: 3, mass_kg: 5 }, { id: 'c', lifts: 9, mass_kg: 5 },
+    { id: 'd', lifts: 0, mass_kg: 5 }, { id: 'e', lifts: 0, mass_kg: null, usual: { massKg: 5, fuelKg: null } }, { id: 'f', lifts: 9, mass_kg: null, usual: null }];
+  const { lifted, others } = runnable(sats, { a: { B }, b: { B }, c: { reason: 'short' }, e: { B }, f: { B } });
+  assert.deepEqual([lifted.map(s => s.id), others.map(s => s.id)], [['a'], ['b', 'e']]);
 });
 
 test('why one is not in the list', () => {
   assert.match(whyNot({ name: 'GPS 11', group: HIGH }), /^GPS 11 is too high for air to matter/);
   assert.match(whyNot({ ...n26, name: 'Landsat 8' }, { reason: 'steady' }), /^Landsat 8 has hardly sunk lately/);
   assert.match(whyNot({ ...n26, name: 'Tiangong' }, { reason: 'short', short_since: 'lift' }), /^Tiangong was lifted not long ago/);
+  assert.equal(whyNot({ ...n26, name: 'Tiangong', mass_kg: null, usual: null }, { B: 0.01 }), "Tiangong has no listed mass, so I can't work out how much fuel its lifts would take.");
 });
 
-test('mass and fuel: listed, by share, unknown, and the Space Station', () => {
+test('mass and fuel: listed, by share, the usual ones of a family, and the Space Station', () => {
   assert.deepEqual(tankOf(n26), { massKg: 41.5, fuelKg: 3, ispS: 220, massFrom: 'listed', fuelFrom: 'listed' });
   assert.deepEqual(tankOf({ id: '1', mass_kg: 7547, dry_mass_kg: null }), { massKg: 7547, fuelKg: 528, ispS: 220, massFrom: 'listed', fuelFrom: 'share' });
-  assert.deepEqual(tankOf({ id: '1', mass_kg: null, dry_mass_kg: null }), { massKg: 100, fuelKg: 7, ispS: 220, massFrom: 'guess', fuelFrom: 'share' });
   assert.deepEqual(tankOf({ id: ISS, mass_kg: 420_000, dry_mass_kg: null }), { massKg: 420_000, fuelKg: 10_000, ispS: 310, massFrom: 'listed', fuelFrom: 'refilled' });
   const unlisted = usual => tankOf({ id: '1', mass_kg: null, dry_mass_kg: null, usual });
   assert.deepEqual(unlisted({ massKg: 5.7, fuelKg: null }), { massKg: 5.7, fuelKg: 0.399, ispS: 220, massFrom: 'family', fuelFrom: 'share' });
@@ -135,8 +136,6 @@ test('one launched in 2026: its own first year, and nothing about years it did n
   const result = simulate(settingsFor(sat, { history: young, forecast: f, sun }), sun), text = clean(result);
   assert.match(text, /^No lifts needed \| It stayed above 502 km for the whole 2 months\./);
   assert.match(text, /Assumed \| 5\.7 kg, the usual listed mass of a Dove\. A hydrazine engine it doesn't have, with 7% of its weight as fuel\./);
-  const lone = { ...sat, family: 'Well known', usual: null };
-  assert.match(clean(simulate(settingsFor(lone, { history: young, forecast: f, sun }), sun)), /A mass of 100 kg, as I have no figure for this one\. A full tank in October 2026, holding 7% of its weight,/);
   const twin = { ...sat, name: 'NUSAT-56', family: 'ÑuSat', usual: { massKg: 41.5, fuelKg: 3 } };
   assert.match(clean(simulate(settingsFor(twin, { history: young, forecast: f, sun }), sun)), /41\.5 kg, the usual listed mass of a ÑuSat\. A full tank in October 2026, holding 3\.0 kg as is usual for a ÑuSat, and a hydrazine engine\./);
   assert.doesNotMatch(text, /202[45]/);

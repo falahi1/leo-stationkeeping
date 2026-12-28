@@ -25,7 +25,7 @@ export function createSimChart(box, { onDot }) {
   }
 
   function fuelOutMark({ fuelOut, right, bottom, width }) {
-    const narrow = width < NARROW, words = narrow ? 'Too little fuel' : `Not enough fuel to lift ${result.run.lifts.length ? 'again' : 'it'}`;
+    const narrow = width < NARROW, words = narrow ? 'Too little fuel' : `Not enough fuel to lift ${fuelOut.again ? 'again' : 'it'}`;
     const before = fuelOut.x > right - (narrow ? 115 : 215), low = fuelOut.y + 24 > bottom;     // room for the words
     return svg('g', {}, svg('circle', { class: 'fuel-out', cx: fuelOut.x, cy: fuelOut.y, r: 6 }),
       svg('text', { class: 'strong', x: fuelOut.x + (before ? -11 : 11), y: fuelOut.y + (low ? -12 : 24), 'text-anchor': before ? 'end' : 'start' }, words));

@@ -191,7 +191,7 @@ function assumedText(settings) {
   const { values, base } = settings, changed = Object.keys(base).some(key => values[key] !== base[key]) ? ' And the numbers you changed.' : '';
   const { massKg, fuelKg, ispS, massFrom, fuelFrom } = tankOf(sat), kind = `${/^[aeiou]/i.test(sat.family) ? 'an' : 'a'} ${sat.family}`;
   if (fuelFrom === 'refilled') return `${fuelText(fuelKg)} of fuel, and an engine with a specific impulse of ${ispS} s. Visiting ships refill the fuel, so it has no fixed amount.${changed}`;
-  const mass = { listed: '', family: `${massText(massKg)}, the usual listed mass of ${kind}. `, guess: `A mass of ${massText(massKg)}, as I have no figure for this one. ` }[massFrom];
+  const mass = massFrom === 'family' ? `${massText(massKg)}, the usual listed mass of ${kind}. ` : '';
   if (hasNoEngine(sat)) return `${mass}A hydrazine engine it doesn't have, with 7% of its weight as fuel.${changed}`;
   const holding = { listed: '', family: ` holding ${fuelText(fuelKg)} as is usual for ${kind},`, share: ' holding 7% of its weight,' }[fuelFrom];
   const tank = when === 'now' && lifts.length ? `The fuel left if its tank was full in ${longMonth(history.t[0])},` : `A full tank ${when === 'now' ? 'today' : `in ${longMonth(startDay)}`},`;

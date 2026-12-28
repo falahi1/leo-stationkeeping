@@ -58,10 +58,10 @@ test('one with no listed mass gets the usual one of its family', () => {
   const found = new Map(prepare({ forecasts: {}, satellites: [
     one('a', 'Dove', 5), one('b', 'Dove', 5), one('c', 'Dove', 9), one('d', 'Dove', 6, 5), one('e', 'Dove'),
     one('f', 'ÑuSat', 41.5, 38.5), one('g', 'ÑuSat', 40, 36), one('h', 'ÑuSat', 41.5, 38.5), one('i', 'ÑuSat'),
-    one('j', 'Well known'),
+    one('j', 'Well known'), one('k', 'Well known', 2710, 2390), one('l', 'Well known', 5190, 4854),
   ] }).map(sat => [sat.id, sat.usual]));
   assert.deepEqual(found.get('e'), { massKg: 5.5, fuelKg: null });        // only one of five has a dry mass
   assert.deepEqual(found.get('i'), { massKg: 41.5, fuelKg: 3 });
-  assert.equal(found.get('j'), null);
+  assert.equal(found.get('j'), null);                                     // a mixed bag, not a family
   assert.equal(found.get('a'), null);
 });

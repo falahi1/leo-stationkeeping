@@ -11,6 +11,7 @@ const MOST_DOTS = 60;                   // more lifts than this would run togeth
 /**
  * result as in simcase.js, width in pixels.  Gives {width, height, bottom, left, right, xTicks, yTicks,
  * tracked, runs, dots, fuelOut, now, x(day), label}.  Lines are lists of [x, y]; those not there are null.
+ * fuelOut.again: whether any lift was made before the fuel ran out.
  */
 export function plot(result, width) {
   const { settings, run, future, more } = result, { history, startDay, endDay } = settings;
@@ -35,7 +36,7 @@ export function plot(result, width) {
     xTicks: dateTicks(from, to, right - LEFT).map(tick => ({ ...tick, x: x(tick.day) })), yTicks,
     tracked: tracked && line(tracked), runs: parts.map(line),
     dots: more || run.lifts.length >= MOST_DOTS ? [] : run.lifts.map(([day, , km]) => [x(day), y(km)]),
-    fuelOut: out ? { day: out.fuelOut, x: x(out.fuelOut), y: y(out.h[out.t.findLastIndex(t => t <= out.fuelOut)]) } : null,
+    fuelOut: out ? { day: out.fuelOut, again: parts.some(part => part.lifts.length > 0), x: x(out.fuelOut), y: y(out.h[out.t.findLastIndex(t => t <= out.fuelOut)]) } : null,
     now: more || future && tracked ? { day: nowDay, x: x(nowDay) } : null,
     from, to,
     label: `Height over time. ${tracked ? `Tracked: ${ends(tracked)}. ` : ''}${settings.sat && result.real ? 'My model' : 'Your run'}: ${ends({ t: [run.t[0], (more ?? run).t.at(-1)], h: [run.h[0], (more ?? run).h.at(-1)] })}.`,

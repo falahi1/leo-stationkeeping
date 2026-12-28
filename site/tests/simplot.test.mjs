@@ -38,6 +38,17 @@ test('the past has a dot for each lift, and carrying on has the day it starts', 
   assert.ok(more.now.day === history.t[1] && more.fuelOut.x > more.now.x && more.dots.length === 0);
 });
 
+test('the mark for too little fuel knows of lifts made before today', () => {
+  // Your own satellite, with little drag: it needs no lift until some time after today.
+  const own = ownSettings({ sun }), mark = result => plot(result, 725).fuelOut;
+  const later = fuelKg => carryOn(simulate({ ...own, lowestKm: 400, values: { ...own.values, areaM2: 0.3, fuelKg } }, sun), sun);
+  const lifted = later(1), never = later(0.001);
+  assert.deepEqual([lifted.run.lifts.length, never.run.lifts.length, never.more.lifts.length], [0, 0, 0]);
+  assert.ok(lifted.more.lifts.length > 0);
+  assert.deepEqual([mark(lifted).again, mark(never).again], [true, false]);
+  assert.equal(mark(simulate(settings('now'), sun)).again, true);
+});
+
 test('your own satellite has no tracked line', () => {
   for (const when of ['past', 'now']) assert.equal(plot(simulate(ownSettings({ sun, when }), sun), 725).tracked, null);
 });

@@ -11,7 +11,6 @@ export const REAL_LIFTS = 4;            // from this many on, "The real ones" is
 const DRAG_COEFFICIENT = 2.2;           // assumed, to turn drag per kg into an area
 const HYDRAZINE_ISP_S = 220;            // assumed engine
 const FUEL_SHARE = 0.07;                // assumed part of the mass that is fuel, where it isn't known
-const MASS_KG = 100;                    // assumed, where none in its family is known
 const ISS_FUEL_KG = 10_000, ISS_ISP_S = 310;    // assumed
 const MOST_FUEL = 0.9;                  // part of the mass that may be fuel
 
@@ -26,9 +25,12 @@ export const LOWEST_KM = { min: 300, max: 700 }, RAISE_KM = { min: 1, max: 30 };
 
 const rounded = value => Number(value.toPrecision(3));
 
+/** Whether its mass is listed, or that of others like it.  Without one, the fuel it needs would be made up. */
+const hasMass = sat => Boolean(sat.mass_kg || sat.usual);
+
 /** The satellites that can be run, as {lifted, others}: those with real lifts to replay, and the rest. */
 export function runnable(ordered, forecasts) {
-  const known = ordered.filter(sat => forecasts[sat.id]?.B);
+  const known = ordered.filter(sat => forecasts[sat.id]?.B && hasMass(sat));
   return { lifted: known.filter(sat => sat.lifts >= REAL_LIFTS), others: known.filter(sat => sat.lifts < REAL_LIFTS) };
 }
 
@@ -39,6 +41,7 @@ export function whyNot(sat, forecast) {
     const name = called(sat);
     return `${name[0].toUpperCase()}${name.slice(1)} has hardly sunk lately, so I can't tell how much the air slows it.`;
   }
+  if (forecast?.B && !hasMass(sat)) return `${sat.name} has no listed mass, so I can't work out how much fuel its lifts would take.`;
   return noForecastReason(sat, forecast);
 }
 
@@ -79,7 +82,7 @@ export function settingsFor(sat, { history, forecast, sun, when = 'past' }) {
 
 /** "Build your own": a made-up satellite, on the days the Sun was measured or from the last of them on. */
 export function ownSettings({ sun, when = 'past' }) {
-  const measured = sun.observed.t, now = when === 'now', base = { massKg: MASS_KG, areaM2: 1, startKm: 500, fuelKg: 7, ispS: HYDRAZINE_ISP_S };
+  const measured = sun.observed.t, now = when === 'now', base = { massKg: 100, areaM2: 1, startKm: 500, fuelKg: 7, ispS: HYDRAZINE_ISP_S };
   return {
     sat: null, history: null, forecast: null, when, base, values: { ...base }, lifts: [],
     startDay: now ? measured.at(-1) : measured[0], endDay: now ? sun.forecast.end : measured.at(-1),
@@ -89,13 +92,11 @@ export function ownSettings({ sun, when = 'past' }) {
 
 /**
  * The mass, fuel and engine at the start, and where they come from:
- *   massFrom   "listed", "family" (the usual one there) or "guess"
+ *   massFrom   "listed" or "family" (the usual one there)
  *   fuelFrom   "listed", "family", "share" (a part of the mass) or "refilled" (the Space Station)
  */
 export function tankOf(sat) {
-  const usual = sat.mass_kg ? null : sat.usual, massKg = sat.mass_kg || (usual?.massKg ?? MASS_KG);
-  let massFrom = 'listed';
-  if (!sat.mass_kg) massFrom = usual ? 'family' : 'guess';
+  const usual = sat.mass_kg ? null : sat.usual, massKg = sat.mass_kg || usual.massKg, massFrom = usual ? 'family' : 'listed';
   if (sat.id === ISS) return { massKg, fuelKg: ISS_FUEL_KG, ispS: ISS_ISP_S, massFrom, fuelFrom: 'refilled' };
   const known = listedFuelKg(sat) ?? usual?.fuelKg ?? null;
   let fuelFrom = 'share';
