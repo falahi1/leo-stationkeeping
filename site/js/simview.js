@@ -19,13 +19,17 @@ export function createSimulator({ found, satellites, byId, data }) {
   const form = createForm({ lifted, others, today, onSatellite: id => load(id), onChange });
   const say = text => setText($('sim-status'), text);
   let sun = null, request = 0, loading = false;
+  let changed = false;                                  // the result shown isn't that of the settings
 
-  function onChange(message = 'Settings changed.') {
+  function onChange(message) {
+    changed = true;
     result.finish();
     result.fade();
     setText($('sim-run'), 'Run');
-    say(`${message} Press Run to see the result.`);
+    askToRun(message);
   }
+
+  const askToRun = message => say(`${message ?? 'Settings changed.'} Press Run to see the result.`);
 
   /** Loads a satellite and runs it, or your own.  Only the last one asked for is shown.  text goes under its name. */
   async function load(id, text = '') {
@@ -62,7 +66,7 @@ export function createSimulator({ found, satellites, byId, data }) {
     const lost = `The height history of ${called(sat)} couldn't be loaded, so it can't be run.`;
     if (form.settings) {
       form.stay(`${lost} This still shows ${form.settings.sat ? called(form.settings.sat) : 'your own satellite'}.`);
-      result.unfade();
+      if (changed) askToRun(); else result.unfade();
     } else if (first && sat !== first) load(first.id, `${lost} This shows ${called(first)} instead.`);
     else load(OWN, `${lost} You can still build your own.`);
   }
@@ -93,10 +97,12 @@ export function createSimulator({ found, satellites, byId, data }) {
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       console.warn(error);
+      changed = true;
       result.fade();
       say("These numbers can't be run. Please try others.");
       return;
     }
+    changed = false;
     say('');
     result.show(done, options);
   }

@@ -16,8 +16,10 @@ export const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US' };
  *   heights              [km], or [lowest, highest] on a long oval.  For low orbits the last
  *                        height confirmed by tracking.  null if not known, and for James Webb
  *   reachKm              its farthest point, from the Earth's centre
+ *   usual                if its mass isn't listed, what is usual in its family: see usualTank.  Otherwise null
  */
 export function prepare({ satellites, forecasts }) {
+  const usual = new Map([...new Set(satellites.map(s => s.family))].map(family => [family, usualTank(satellites.filter(s => s.family === family))]));
   return satellites.map(s => {
     const [perDay, eccentricity, inclination] = ['MEAN_MOTION', 'ECCENTRICITY', 'INCLINATION'].map(k => number(s.orbit?.[k]));
     const known = perDay > 0 && eccentricity !== null;
@@ -35,8 +37,23 @@ export function prepare({ satellites, forecasts }) {
       launchYear: number(s.launched?.slice(0, 4)),
       periodMin: known ? 1440 / perDay : null,
       reachKm: known ? axisKm * (1 + eccentricity) : WEBB_KM,
+      usual: s.mass_kg ? null : usual.get(s.family),
     };
   });
+}
+
+export const median = values => {
+  const sorted = [...values].sort((a, b) => a - b), n = sorted.length;
+  return (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2;
+};
+
+/** The fuel a satellite was launched with, kg: its mass minus its dry mass.  null if not listed. */
+export const listedFuelKg = ({ mass_kg, dry_mass_kg }) => mass_kg && dry_mass_kg && dry_mass_kg < mass_kg ? mass_kg - dry_mass_kg : null;
+
+/** The middle listed mass of a family, and its middle listed fuel if most of the family have one.  null without any mass. */
+function usualTank(family) {
+  const masses = family.map(s => s.mass_kg).filter(Boolean), fuels = family.map(listedFuelKg).filter(kg => kg !== null);
+  return masses.length ? { massKg: median(masses), fuelKg: fuels.length > family.length / 2 ? median(fuels) : null } : null;
 }
 
 /** The zoom at which its whole orbit fits: it then reaches share Earth radii at zoom 1.  Low orbits all fit at 1. */

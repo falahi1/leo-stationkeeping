@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ISS, LOW, HIGH } from '../js/satellites.js';
-import { allowed, canCarryOn, canUseRealLifts, carryOn, isEdited, ownSettings, runnable, settingsFor, simulate, tankOf, whyNoRealLifts, whyNot } from '../js/simcase.js';
+import { allowed, canCarryOn, canUseRealLifts, carryOn, isEdited, ownSettings, resetText, runnable, settingsFor, simulate, tankOf, whyNoRealLifts, whyNot } from '../js/simcase.js';
 import { engineNote, nowName, simLabels, simStory, startText } from '../js/simstory.js';
 
 const { sun, satellites } = JSON.parse(readFileSync(new URL('./sim.json', import.meta.url), 'utf8'));
@@ -31,10 +31,13 @@ test('why one is not in the list', () => {
 });
 
 test('mass and fuel: listed, by share, unknown, and the Space Station', () => {
-  assert.deepEqual(tankOf(n26), { massKg: 41.5, fuelKg: 3, ispS: 220, from: 'listed' });
-  assert.deepEqual(tankOf({ id: '1', mass_kg: 7547, dry_mass_kg: null }), { massKg: 7547, fuelKg: 528, ispS: 220, from: 'share' });
-  assert.deepEqual(tankOf({ id: '1', mass_kg: null, dry_mass_kg: null }), { massKg: 100, fuelKg: 7, ispS: 220, from: 'share' });
-  assert.deepEqual(tankOf({ id: ISS, mass_kg: 420_000, dry_mass_kg: null }), { massKg: 420_000, fuelKg: 10_000, ispS: 310, from: 'refilled' });
+  assert.deepEqual(tankOf(n26), { massKg: 41.5, fuelKg: 3, ispS: 220, massFrom: 'listed', fuelFrom: 'listed' });
+  assert.deepEqual(tankOf({ id: '1', mass_kg: 7547, dry_mass_kg: null }), { massKg: 7547, fuelKg: 528, ispS: 220, massFrom: 'listed', fuelFrom: 'share' });
+  assert.deepEqual(tankOf({ id: '1', mass_kg: null, dry_mass_kg: null }), { massKg: 100, fuelKg: 7, ispS: 220, massFrom: 'guess', fuelFrom: 'share' });
+  assert.deepEqual(tankOf({ id: ISS, mass_kg: 420_000, dry_mass_kg: null }), { massKg: 420_000, fuelKg: 10_000, ispS: 310, massFrom: 'listed', fuelFrom: 'refilled' });
+  const unlisted = usual => tankOf({ id: '1', mass_kg: null, dry_mass_kg: null, usual });
+  assert.deepEqual(unlisted({ massKg: 5.7, fuelKg: null }), { massKg: 5.7, fuelKg: 0.399, ispS: 220, massFrom: 'family', fuelFrom: 'share' });
+  assert.deepEqual(unlisted({ massKg: 41.5, fuelKg: 3 }), { massKg: 41.5, fuelKg: 3, ispS: 220, massFrom: 'family', fuelFrom: 'family' });
 });
 
 test('it starts with the real lifts, from the first tracked day', () => {
@@ -127,13 +130,17 @@ test('carrying on past today', () => {
 });
 
 test('one launched in 2026: its own first year, and nothing about years it did not fly', () => {
-  const sat = { id: '9', name: 'FLOCK 4J-17', family: 'Dove', group: LOW, mass_kg: null, dry_mass_kg: null, lifts: 0 };
+  const sat = { id: '9', name: 'FLOCK 4J-17', family: 'Dove', group: LOW, mass_kg: null, dry_mass_kg: null, lifts: 0, usual: { massKg: 5.7, fuelKg: null } };
   const young = { t: [293, 359.8], h: [512, 510.3], lifts: [] }, f = { t: 359.8, height_km: 510.3, B: 0.0196, early: 1042, mid: 3022, late: null };
   const result = simulate(settingsFor(sat, { history: young, forecast: f, sun }), sun), text = clean(result);
   assert.match(text, /^No lifts needed \| It stayed above 502 km for the whole 2 months\./);
-  assert.match(text, /A mass of 100 kg, as I have no figure for this one\. A hydrazine engine it doesn't have/);
+  assert.match(text, /Assumed \| 5\.7 kg, the usual listed mass of a Dove\. A hydrazine engine it doesn't have, with 7% of its weight as fuel\./);
+  const lone = { ...sat, family: 'Well known', usual: null };
+  assert.match(clean(simulate(settingsFor(lone, { history: young, forecast: f, sun }), sun)), /A mass of 100 kg, as I have no figure for this one\. A full tank in October 2026, holding 7% of its weight,/);
+  const twin = { ...sat, name: 'NUSAT-56', family: 'ÑuSat', usual: { massKg: 41.5, fuelKg: 3 } };
+  assert.match(clean(simulate(settingsFor(twin, { history: young, forecast: f, sun }), sun)), /41\.5 kg, the usual listed mass of a ÑuSat\. A full tank in October 2026, holding 3\.0 kg as is usual for a ÑuSat, and a hydrazine engine\./);
   assert.doesNotMatch(text, /202[45]/);
-  assert.match(engineNote(sat).flat().join(''), /no engine.*less certain/);
+  assert.match(engineNote(sat).map(part => [part].flat()[0]).join(''), /^FLOCK 4J-17 has no engine\. .* Planet's Doves, like this one, are spaced out by changing their drag on purpose, so the drag used here is less certain\.$/);
   assert.equal(engineNote(n26), null);
   assert.equal(row(result, 'Lifts')[0], 'None seen');
   const late = simulate(settingsFor(sat, { history: young, forecast: f, sun, when: 'now' }), sun);
@@ -159,4 +166,73 @@ test('changed numbers rule out the real lifts, and are labelled', () => {
 test('"today" is a date once the tracking is over a week old', () => {
   assert.equal(nowName(359.9, 361), 'today');
   assert.equal(nowName(359.9, 370), '26 Dec 2026');
+});
+
+test('too little fuel to get up to the chosen height is said, and nothing is kept above it', () => {
+  const high = simulate({ ...now, lowestKm: 700 }, sun), top = Math.round(high.run.lifts.at(-1)[2]);
+  assert.ok(top < 660);
+  assert.match(clean(high), new RegExp(`^Not enough fuel to get above 700 km \\| ${high.run.lifts.length} lifts get NUSAT-26 to ${top} km, and there isn't enough fuel for another\\. (It comes down in 20\\d\\d|It is still up in October 2041, when the Sun forecast ends)\\. \\|`));
+  const before = simulate({ ...past, burns: 'mine', lowestKm: 700, values: { ...past.values, fuelKg: 1.5 } }, sun);
+  assert.match(clean(before), /^Not enough fuel to get above 700 km \| \d+ lifts got NUSAT-26 to [56]\d\d km, and there wasn't enough fuel for another\./);
+  assert.doesNotMatch(words(high) + words(before), /[Kk]eeping|kept|lasts/);
+  // Just short of it must not be rounded up to it, and reaching it is not "above" it.
+  const short = (startKm, raiseKm) => simStory(simulate({ ...now, lowestKm: 430, raiseKm, values: { ...now.values, startKm, fuelKg: 0.045 } }, sun)).say;
+  assert.match(short(426.6, 3), /^1 lift gets NUSAT-26 to 429 km/);
+  assert.match(short(427, 3), /^1 lift gets NUSAT-26 to 430 km/);
+});
+
+test('fuel is called gone only when next to none is left', () => {
+  const spent = simulate(now, sun);
+  assert.ok(spent.run.fuel.at(-1) < 0.02 * now.values.fuelKg);
+  assert.match(clean(spent), /^Fuel gone in 2033, down in 2034 .* The fuel lasts 6½ years/);
+
+  const left = simulate({ ...now, beyondKm: 200 }, sun);
+  assert.ok(left.run.fuel.at(-1) > 0.02 * now.values.fuelKg);
+  assert.match(clean(left), /^Last lift in \w+ \d{4}, down in \w+ \d{4} \| Keeping NUSAT-26 above 418 km takes 1 lift\. After \d+ \w+ the fuel left \(\d+ g\) is too little for another, so it sinks and comes down \d+ months later\. Bi-elliptic/);
+  assert.doesNotMatch(words(left), /gone|lasts/);
+
+  const iss = satellites.find(s => s.name === 'ISS');
+  const station = { id: ISS, name: 'ISS', family: 'Well known', group: LOW, mass_kg: 420_000, dry_mass_kg: null, lifts: 35, lifts_12_months: 9 };
+  const settings = settingsFor(station, { history: { t: [iss.first[0], iss.last[0]], h: [iss.first[1], iss.last[1]], lifts: iss.lifts }, forecast: { B: iss.B, mid: 700 }, sun, when: 'now' });
+  const heavy = simulate({ ...settings, beyondKm: 25 }, sun);
+  assert.match(clean(heavy), /^Last lift in .* the fuel left \(1\.\d tonnes\) is too little for another/);
+  assert.match(clean(heavy), /Assumed \| 10 tonnes of fuel, and an engine with a specific impulse of 310 s\. Visiting ships refill the fuel, so it has no fixed amount\./);
+});
+
+test('carrying on with too little fuel for even one more lift', () => {
+  const settings = { ...past, burns: 'mine', lowestKm: 470, raiseKm: 6.7 }, before = simulate(settings, sun);
+  before.run.fuel[before.run.fuel.length - 1] = 0.05;
+  assert.match(clean(carryOn(before, sun)), /^Not enough fuel for another lift \| After that it can only sink\. It comes down in 20\d\d\./);
+});
+
+test('no length of time is given as zero', () => {
+  // The last lifts are a kilometre each, low down, where they last hours.
+  const low = simulate({ ...now, lowestKm: 300, raiseKm: 1, values: { ...now.values, startKm: 299, areaM2: 40, fuelKg: 0.06 } }, sun);
+  assert.doesNotMatch(clean(low), /\b0 (day|week|month|year)/);
+});
+
+test('why the real lifts are not offered: the lasting reason before the date', () => {
+  const as = (sat, when) => whyNoRealLifts({ ...now, sat, when, lifts: [] });
+  for (const when of ['past', 'now']) {
+    assert.equal(whyNoRealLifts(ownSettings({ sun, when })), 'Your own satellite has no real burns to copy.');
+    assert.equal(as({ ...n26, name: 'Hubble' }, when), 'It has no engine, so there are no real burns.');
+    assert.equal(as(n26, when), 'NUSAT-26 has no regular lifts on record.');
+  }
+});
+
+test('large numbers of lifts are written the same everywhere', () => {
+  const many = simulate({ ...past, burns: 'mine', lowestKm: 470, raiseKm: 1 }, sun);
+  const run = { ...many.run, lifts: Array.from({ length: 18_401 }, () => many.run.lifts[0]) };
+  const result = { ...many, run };
+  assert.match(simStory(result).headline, /18,401 lifts/);
+  assert.equal(row(result, 'Lifts')[1], '18,401');
+  assert.equal(row({ ...simulate(now, sun), run }, 'Lifts')[1], '18,401');
+});
+
+test('switching dates says what it resets', () => {
+  assert.equal(resetText(past, past), null);
+  const typed = { ...past, values: { ...past.values, massKg: 60 } };
+  assert.equal(resetText(typed, past), 'The numbers you typed were reset for these dates.');
+  assert.equal(resetText({ ...past, raiseKm: 20 }, past), 'Your rules were reset for these dates.');
+  assert.equal(resetText({ ...typed, lowestKm: 480 }, past), 'The numbers you typed and your rules were reset for these dates.');
 });

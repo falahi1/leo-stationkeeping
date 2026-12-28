@@ -55,8 +55,9 @@ export function massText(kg) {
 
 export const pushText = mps => mps < 0.095 ? 'under 0.1 m/s' : `${mps < 9.95 ? mps.toFixed(1) : count(Math.round(mps))} m/s`;
 
-/** A length of time: "12 days", "18 months", "2½ years". */
+/** A length of time: "less than a day", "12 days", "18 months", "2½ years". */
 export function duration(days) {
+  if (days < 1) return 'less than a day';
   if (days < 60) return plural(Math.round(days), 'day');
   if (days < 700) return plural(Math.round(days / 30.44), 'month');
   const halves = Math.round(days / 365.25 * 2);

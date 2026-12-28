@@ -154,7 +154,7 @@
       <p>The range uses those errors, plus high and low forecasts for the Sun. NOAA gives both until about 2030. After that I use CelesTrak's long-range estimate, with 20% either way assumed. It leaves out solar storms and any future lifts.</p>
       <p>The page also checks itself each time its data is updated:</p>
       <ul>
-        <li id="trust-along">I take each satellite's drag from its last 60 days and try it on the tracking before that. The drop came within 25% for <span id="trust-along-result"></span>.</li>
+        <li id="trust-along">I take each satellite's drag from up to 60 days of its latest tracking, and try it on the tracking before that. The drop came within 25% for <span id="trust-along-result"></span>.</li>
         <li id="trust-ahead">A harder test starts in the past, uses only the tracking known then, and runs forward with the Sun's real activity. <span id="trust-ahead-result"></span></li>
         <li id="trust-scope">These tests cover only the satellites with enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity.</li>
         <li id="trust-lost" hidden>The results of these checks couldn't be loaded.</li>
@@ -200,8 +200,8 @@
         </div>
         <p class="note" id="sim-why-mine"></p>
         <div id="sim-rules">
-          <div class="slider"><label for="sim-lowest">Never below</label><output id="sim-lowest-value" for="sim-lowest"></output><input type="range" id="sim-lowest" min="300" max="700" step="1"></div>
-          <div class="slider"><label for="sim-raise">Each lift</label><output id="sim-raise-value" for="sim-raise"></output><input type="range" id="sim-raise" min="1" max="30" step="0.1"></div>
+          <div class="slider"><label for="sim-lowest">Never below</label><output aria-live="off" id="sim-lowest-value" for="sim-lowest"></output><input type="range" id="sim-lowest" min="300" max="700" step="1"></div>
+          <div class="slider"><label for="sim-raise">Each lift</label><output aria-live="off" id="sim-raise-value" for="sim-raise"></output><input type="range" id="sim-raise" min="1" max="30" step="0.1"></div>
         </div>
       </fieldset>
       <fieldset><legend>Transfer</legend>
@@ -210,7 +210,7 @@
           <label><input type="radio" name="sim-transfer" id="sim-bielliptic"><span>Bi-elliptic</span></label>
         </div>
         <p class="note">For small lifts like these, bi-elliptic always costs more.</p>
-        <div class="slider" id="sim-detour"><label for="sim-beyond">Climbs past the target by</label><output id="sim-beyond-value" for="sim-beyond"></output><input type="range" id="sim-beyond" min="5" max="200" step="5"></div>
+        <div class="slider" id="sim-detour"><label for="sim-beyond">Climbs past the target by</label><output aria-live="off" id="sim-beyond-value" for="sim-beyond"></output><input type="range" id="sim-beyond" min="5" max="200" step="5"></div>
       </fieldset>
       <button type="button" class="run" id="sim-run">Run again</button>
       <p class="note" id="sim-status" role="status"></p>
@@ -249,12 +249,12 @@
       <details><summary>How is this worked out?</summary>
         <ul>
           <li>The model is a circular orbit slowed by the air. It uses a standard table of air density, scaled by the Sun's radio output each day.</li>
-          <li>Each satellite's drag comes from its last two months of tracking. In a replay that starts earlier, everything before that is a test on dates the drag wasn't fitted to.</li>
+          <li>Each satellite's drag comes from up to 60 days of its latest tracking. In a replay that starts earlier, everything before that is a test on dates the drag wasn't fitted to.</li>
           <li>With the real burns, the lift dates and heights come from tracking. Only the drops between them are the model's.</li>
           <li>Left alone it does worse. In December 2026 I replayed NUSAT-26's lifts without correcting the height, and it was 13 km too low after a year. A satellite that is a little too low meets thicker air, so the error grows. That's why operators keep checking the tracking.</li>
           <li>The fit isn't always this good. On 27 December 2026 the replay of NUSAT-37 ended about 21 km too high, the worst of the 14 satellites with real burns.</li>
           <li id="wider-test"></li>
-          <li>Masses are from GCAT, and the Space Station's is from NASA. Area is worked out from the drag, with a drag coefficient of 2.2 assumed.</li>
+          <li>Masses are from GCAT, and the Space Station's is from NASA. Where none is listed, I assume the usual one of its family. Area is worked out from the drag, with a drag coefficient of 2.2 assumed.</li>
           <li>The Sun's past activity is from CelesTrak. Its future is NOAA's forecast until about 2030, then CelesTrak's.</li>
           <li>Fuel comes from the rocket equation. It leaves out steering, dodging debris and fuel used before the run starts, so the real fuel would run out sooner.</li>
         </ul>

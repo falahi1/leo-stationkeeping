@@ -113,7 +113,7 @@ export function upkeepStory({ id, name, group, inclination }) {
   if (group === LOW) return null;
   if (id === WEBB) return { when: 'About 2.4 m/s of push a year',
     say: "There's no air to fight. Its place in space is slightly unstable, like a ball resting on a hilltop, so it gets a small push about every three weeks.",
-    source: ['This was the plan before launch: ', ['24.9 m/s over 10½ years', 'https://arxiv.org/abs/2302.00428'], ". I haven't found the figure flown since."] };
+    source: ['This was the plan before launch: ', ['25.5\u00a0m/s over 10½ years', 'https://ntrs.nasa.gov/citations/20140007519'], ". I haven't found the figure flown since."] };
   if (group === HIGH) {
     const level = inclination < LEVEL_DEG;
     return { when: level ? 'About 48 m/s of push a year' : 'Less than most at this height',

@@ -63,3 +63,9 @@ test('dates on the axis', () => {
   assert.deepEqual(texts(0, 5766, 671).slice(0, 3), ['2026', '2028', '2030']);
   assert.deepEqual(texts(324, 360, 281), ['21 Nov 2026', '27 Dec 2026']);
 });
+
+test('the mark for too little fuel is where the last lift got to, also when all lifts are on one day', () => {
+  const { run, ...rest } = simulate({ ...settings('now'), lowestKm: 700 }, sun), p = plot({ run, ...rest }, 725);
+  assert.equal(run.lifts[0][0], run.fuelOut);
+  assert.ok(Math.abs(p.fuelOut.y - p.y(run.lifts.at(-1)[2])) < 0.01);
+});

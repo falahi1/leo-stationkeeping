@@ -2,7 +2,7 @@
 import { $, el, setText, withLinks } from './dom.js';
 import { fuelText, unbroken, yearOf } from './format.js';
 import { ISS } from './satellites.js';
-import { allowed, canUseRealLifts, FIELDS, isEdited, OWN, ownSettings, settingsFor, whyNoRealLifts } from './simcase.js';
+import { allowed, canUseRealLifts, FIELDS, isEdited, OWN, ownSettings, resetText, settingsFor, whyNoRealLifts } from './simcase.js';
 import { engineNote, nowName, startText } from './simstory.js';
 
 const FIRST_BEYOND_KM = 25;
@@ -79,12 +79,13 @@ export function createForm({ lifted, others, today, onSatellite, onChange }) {
     setText($('sim-beyond-value'), `${beyondKm} km`);
   }
 
-  function change(changes) {
+  /** message says what else changed, if anything did. */
+  function change(changes, message) {
     if (!settings) return;
     if (!locked) {
       Object.assign(settings, changes);
       withoutRealLifts();
-      onChange();
+      onChange(message);
     }
     show();                     // while another satellite is on its way, this puts the control back
   }
@@ -96,7 +97,11 @@ export function createForm({ lifted, others, today, onSatellite, onChange }) {
     return { ...ownSettings({ sun, when }), lowestKm, raiseKm, values, beyondKm: beyond };
   }
 
-  $('sim-past').onchange = $('sim-now').onchange = () => { if (settings) change(settingsAt($('sim-now').checked ? 'now' : 'past')); };
+  $('sim-past').onchange = $('sim-now').onchange = () => {
+    if (!settings) return;
+    const message = settings.sat ? resetText(settings, settingsAt(settings.when)) : null;
+    change(settingsAt($('sim-now').checked ? 'now' : 'past'), message);
+  };
   $('sim-real').onchange = $('sim-mine').onchange = () => change({ burns: $('sim-real').checked ? 'real' : 'mine' });
   $('sim-hohmann').onchange = $('sim-bielliptic').onchange = () => change({ beyondKm: $('sim-bielliptic').checked ? beyondKm : null });
   $('sim-lowest').oninput = () => change({ lowestKm: Number($('sim-lowest').value) });

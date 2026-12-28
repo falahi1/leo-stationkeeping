@@ -2,7 +2,7 @@
 // The model is in sim.js, the words about a result in simstory.js.
 import { clamp } from './geometry.js';
 import { noForecastReason } from './lifestory.js';
-import { called, hasNoEngine, ISS, LOW } from './satellites.js';
+import { called, hasNoEngine, ISS, listedFuelKg, LOW, median } from './satellites.js';
 import { runSim } from './sim.js';
 
 export const OWN = 'own';               // "Build your own" in the list
@@ -11,7 +11,7 @@ export const REAL_LIFTS = 4;            // from this many on, "The real ones" is
 const DRAG_COEFFICIENT = 2.2;           // assumed, to turn drag per kg into an area
 const HYDRAZINE_ISP_S = 220;            // assumed engine
 const FUEL_SHARE = 0.07;                // assumed part of the mass that is fuel, where it isn't known
-const MASS_KG = 100;                    // assumed, where it isn't known
+const MASS_KG = 100;                    // assumed, where none in its family is known
 const ISS_FUEL_KG = 10_000, ISS_ISP_S = 310;    // assumed
 const MOST_FUEL = 0.9;                  // part of the mass that may be fuel
 
@@ -24,10 +24,6 @@ export const FIELDS = [
 ];
 export const LOWEST_KM = { min: 300, max: 700 }, RAISE_KM = { min: 1, max: 30 };
 
-export const median = values => {
-  const sorted = [...values].sort((a, b) => a - b), n = sorted.length;
-  return (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2;
-};
 const rounded = value => Number(value.toPrecision(3));
 
 /** The satellites that can be run, as {lifted, others}: those with real lifts to replay, and the rest. */
@@ -91,12 +87,20 @@ export function ownSettings({ sun, when = 'past' }) {
   };
 }
 
-/** The mass and fuel at the start, and where the fuel comes from: "refilled", "listed" or "share". */
+/**
+ * The mass, fuel and engine at the start, and where they come from:
+ *   massFrom   "listed", "family" (the usual one there) or "guess"
+ *   fuelFrom   "listed", "family", "share" (a part of the mass) or "refilled" (the Space Station)
+ */
 export function tankOf(sat) {
-  const massKg = sat.mass_kg || MASS_KG;
-  if (sat.id === ISS) return { massKg, fuelKg: ISS_FUEL_KG, ispS: ISS_ISP_S, from: 'refilled' };
-  const listed = sat.mass_kg && sat.dry_mass_kg && sat.dry_mass_kg < sat.mass_kg;
-  return { massKg, fuelKg: listed ? massKg - sat.dry_mass_kg : rounded(massKg * FUEL_SHARE), ispS: HYDRAZINE_ISP_S, from: listed ? 'listed' : 'share' };
+  const usual = sat.mass_kg ? null : sat.usual, massKg = sat.mass_kg || (usual?.massKg ?? MASS_KG);
+  let massFrom = 'listed';
+  if (!sat.mass_kg) massFrom = usual ? 'family' : 'guess';
+  if (sat.id === ISS) return { massKg, fuelKg: ISS_FUEL_KG, ispS: ISS_ISP_S, massFrom, fuelFrom: 'refilled' };
+  const known = listedFuelKg(sat) ?? usual?.fuelKg ?? null;
+  let fuelFrom = 'share';
+  if (known !== null) fuelFrom = usual ? 'family' : 'listed';
+  return { massKg, fuelKg: known ?? rounded(massKg * FUEL_SHARE), ispS: HYDRAZINE_ISP_S, massFrom, fuelFrom };
 }
 
 export const isEdited = ({ sat, base, values }) => sat !== null && FIELDS.some(({ key }) => values[key] !== base[key]);
@@ -104,17 +108,26 @@ export const isEdited = ({ sat, base, values }) => sat !== null && FIELDS.some((
 /** Why the real lifts can't be replayed with these settings, or null if they can. */
 export function whyNoRealLifts(settings) {
   const { sat, when, lifts } = settings;
-  if (when === 'now') return 'The real burns are all in the past, so you make the rules.';
   if (!sat) return 'Your own satellite has no real burns to copy.';
   if (hasNoEngine(sat)) return 'It has no engine, so there are no real burns.';
   if (lifts.length < REAL_LIFTS) {
     const name = called(sat);
     return `${name[0].toUpperCase()}${name.slice(1)} has no regular lifts on record.`;
   }
+  if (when === 'now') return 'The real burns are all in the past, so you make the rules.';
   return isEdited(settings) ? 'You changed its numbers, so its real burns no longer fit.' : null;
 }
 export const canUseRealLifts = settings => settings.sat !== null && settings.when === 'past'
   && settings.lifts.length >= REAL_LIFTS && !isEdited(settings);
+
+/** What switching dates resets, or null.  fresh is what the satellite had before anything was changed. */
+export function resetText(settings, fresh) {
+  const typed = FIELDS.some(({ key }) => settings.values[key] !== fresh.values[key]);
+  const rules = settings.lowestKm !== fresh.lowestKm || settings.raiseKm !== fresh.raiseKm;
+  if (!typed && !rules) return null;
+  const words = [typed && 'the numbers you typed', rules && 'your rules'].filter(Boolean).join(' and ');
+  return `${words[0].toUpperCase()}${words.slice(1)} were reset for these dates.`;
+}
 
 /** A number typed into the form, kept inside its limits.  Fuel can't be more than 90% of the mass. */
 export function allowed(key, value, massKg) {

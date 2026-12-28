@@ -35,7 +35,7 @@ export function plot(result, width) {
     xTicks: dateTicks(from, to, right - LEFT).map(tick => ({ ...tick, x: x(tick.day) })), yTicks,
     tracked: tracked && line(tracked), runs: parts.map(line),
     dots: more || run.lifts.length >= MOST_DOTS ? [] : run.lifts.map(([day, , km]) => [x(day), y(km)]),
-    fuelOut: out ? { day: out.fuelOut, x: x(out.fuelOut), y: y(out.h[out.t.findIndex(t => t >= out.fuelOut)]) } : null,
+    fuelOut: out ? { day: out.fuelOut, x: x(out.fuelOut), y: y(out.h[out.t.findLastIndex(t => t <= out.fuelOut)]) } : null,
     now: more || future && tracked ? { day: nowDay, x: x(nowDay) } : null,
     from, to,
     label: `Height over time. ${tracked ? `Tracked: ${ends(tracked)}. ` : ''}${settings.sat && result.real ? 'My model' : 'Your run'}: ${ends({ t: [run.t[0], (more ?? run).t.at(-1)], h: [run.h[0], (more ?? run).h.at(-1)] })}.`,

@@ -51,6 +51,7 @@ test('fuel, mass and push', () => {
 });
 
 test('how long something took', () => {
+  assert.deepEqual([0, 0.4, 0.99].map(duration), ['less than a day', 'less than a day', 'less than a day']);
   assert.deepEqual([1, 35, 61, 545, 700, 913, 2370].map(duration), ['1 day', '35 days', '2 months', '18 months', '2 years', '2½ years', '6½ years']);
   assert.deepEqual([plural(1, 'lift'), plural(1200, 'lift')], ['1 lift', '1,200 lifts']);
 });

@@ -1,6 +1,6 @@
 // One lift up close: the path between the two orbits, and its burns.
 import { $, el, setText, svg } from './dom.js';
-import { longDate, unbroken } from './format.js';
+import { count, longDate, unbroken } from './format.js';
 import { burns } from './sim.js';
 
 // Sizes in the drawing.  Real lifts change the orbit by well under 1%, so they are stretched.
@@ -39,6 +39,6 @@ export function showLift(lifts, index, beyondKm) {
   setText($('lift-title'), `${longDate(day)}: ${from.toFixed(1)} to ${km(to)}`);
   $('lift-burns').replaceChildren(...steps.map((words, i) => el('li', {}, el('span', {}, unbroken(words)), el('b', {}, mps(dv[i])))),
     el('li', { class: 'total' }, el('span', {}, `In all, over ${Math.round(minutes)} minutes`), el('b', {}, mps(push))));
-  setText($('lift-count'), `Lift ${index + 1} of ${lifts.length}`);
+  setText($('lift-count'), `Lift ${count(index + 1)} of ${count(lifts.length)}`);
   setText($('lift-compare'), threeBurns ? unbroken(`Hohmann does the same lift for ${mps(burns(from, to).dv.reduce((sum, v) => sum + v, 0))}. Bi-elliptic only pays off when the new orbit is about 12 times wider or more. These lifts widen it by less than 1%.`) : '');
 }

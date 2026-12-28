@@ -96,6 +96,8 @@ test('higher orbits', () => {
   assert.match(up({ inclination: 12.4 }).say, /already tilted by 12°/);
   assert.equal(up({ group: MEDIUM }).when, 'No figure to give');
   assert.equal(up({ id: WEBB, group: FAR }).when, 'About 2.4 m/s of push a year');
+  assert.deepEqual(up({ id: WEBB, group: FAR }).source.slice(0, 2),
+    ['This was the plan before launch: ', ['25.5\u00a0m/s over 10½ years', 'https://ntrs.nasa.gov/citations/20140007519']]);
   assert.equal(upkeepStory(low), null);
 });
 

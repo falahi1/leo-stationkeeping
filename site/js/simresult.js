@@ -13,7 +13,7 @@ const RUN_MS = 8000, MORE_MS = 6000;    // how long the line takes to draw
 /** today is a day, as in the data files. */
 export function createResult({ today }) {
   const box = $('sim-result'), chart = createSimChart($('sim-chart'), { onDot: openLift });
-  let result = null, frame = 0, liftIndex = null, finish = () => {};
+  let result = null, old = false, frame = 0, liftIndex = null, finish = () => {};
 
   // For a satellite "now" is its last tracked height, for your own the last measured day of the Sun.
   const nowText = () => nowName(result.settings[result.future ? 'startDay' : 'endDay'], today);
@@ -43,6 +43,13 @@ export function createResult({ today }) {
     const realOne = sat && `The real ${sat.id === ISS ? 'Space Station' : sat.name}${future ? ', so far' : ''}`;
     const line = (className, words) => el('span', {}, el('i', { class: className }), words);
     $('sim-legend').replaceChildren(...sat ? [line('tracked', future || edited ? realOne : 'Tracked')] : [], line('model', real ? 'My model' : 'Your run'));
+  }
+
+  /** An old result is faded, and nothing can be done with it: it no longer belongs to the settings. */
+  function setOld(on) {
+    old = on;
+    box.classList.toggle('old', on);
+    for (const id of ['sim-more', 'sim-lift', 'lift-previous', 'lift-next']) $(id).disabled = on;
   }
 
   function stop() {
@@ -77,14 +84,14 @@ export function createResult({ today }) {
     liftIndex = null;
     $('lift').hidden = true;
     draw();
-    $('sim-lift').focus();
+    $($('sim-lift').disabled ? 'sim-run' : 'sim-lift').focus();
   }
   const biggest = lifts => lifts.reduce((best, lift, i) => lift[3] > lifts[best][3] ? i : best, 0);
   $('sim-lift').onclick = () => liftIndex === null ? openLift(biggest(result.run.lifts)) : closeLift();
   $('lift-previous').onclick = () => openLift(liftIndex - 1);
   $('lift-next').onclick = () => openLift(liftIndex + 1);
   $('lift-close').onclick = closeLift;
-  $('sim-chart').onclick = event => chart.click(event);
+  $('sim-chart').onclick = event => { if (!old) chart.click(event); };
 
   let width = 0;
   new ResizeObserver(([{ contentRect }]) => {
@@ -102,7 +109,7 @@ export function createResult({ today }) {
       liftIndex = null;
       box.hidden = false;
       $('lift').hidden = true;
-      box.classList.remove('old');
+      setOld(false);
       const { headline, say, table } = simStory(result);
       $('sim-headline').setAttribute('aria-live', byHand ? 'polite' : 'off');
       setText($('sim-say'), unbroken(say));
@@ -129,9 +136,8 @@ export function createResult({ today }) {
     },
     /** To the end at once, if it is being drawn. */
     finish() { if (frame) finish(); },
-    /** Fades the result: it no longer belongs to the settings. */
-    fade() { box.classList.add('old'); },
-    unfade() { box.classList.remove('old'); },
+    fade() { setOld(true); },
+    unfade() { setOld(false); },
     closeLift,
   };
 }
