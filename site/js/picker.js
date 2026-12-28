@@ -6,7 +6,7 @@ import { inOrder, search, startSuggestions, swapSuggestion } from './search.js';
 import { OWNERS } from './words.js';
 
 const ORBITS = [['LEO', 'Low Earth orbit'], ['MEO', 'Medium Earth orbit'], ['GEO', 'Geosynchronous orbit'], ['Far out', 'Far out']];
-const KINDS = ['Earth imaging', 'Weather', 'TV and data', 'Navigation', 'Science', 'Space stations', 'Early warning', 'Tech tests'];
+const KINDS = ['Earth imaging', 'Weather', 'TV and data', 'Navigation', 'Science', 'Space stations', 'Early warning', 'Watching satellites', 'Tech tests'];
 
 const heightMark = () => svg('svg', { viewBox: '0 0 24 14', role: 'img', 'aria-label': 'has a height history' }, svg('path', { d: 'M1 3l6 4V3l7 5V4l9 7' }));
 

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { describe, expectHeights, heightCaption, heightStory, mayPlay, sourceNotes, viewText } from '../js/describe.js';
 import { dayFromIso } from '../js/format.js';
 import { cut, heightAt } from '../js/heights.js';
 import { prepare } from '../js/satellites.js';
+import { ABOUT, ABOUT_MILITARY, ABOUT_SERIES } from '../js/words.js';
 
 const BUILT = 360.8;
 const orbit = (perDay, eccentricity, inclination) => ({ MEAN_MOTION: `${perDay}`, ECCENTRICITY: `${eccentricity}`, INCLINATION: `${inclination}` });
@@ -12,13 +14,15 @@ const base = { family: 'GEO', purpose: 'High-orbit satellite', kind: 'TV and dat
 const one = (fields, forecasts = {}) => prepare({ satellites: [{ ...base, id: '1', name: 'X', ...fields }], forecasts })[0];
 const facts = d => Object.fromEntries(d.facts);
 
-const nusat = one({ name: 'NUSAT-26', family: 'ÑuSat', purpose: 'Earth imaging', owner: 'ARGN', has_history: true, lifts: 10, orbit: orbit(15.45, 0.001, 97.2) }, { 1: { height_km: 418.4 } });
+const nusat = one({ name: 'NUSAT-26', family: 'ÑuSat', series: 'ÑuSat', launch_owner: 'Satellogic', maker: 'Satellogic', model: 'NewSat Mark IV', size: '81 cm long', mass_kg: 41.5,
+  purpose: 'Earth imaging', owner: 'ARGN', has_history: true, lifts: 10, orbit: orbit(15.45, 0.001, 97.2) }, { 1: { height_km: 418.4 } });
 
 test('a low satellite', () => {
   const d = describe(nusat, {});
   assert.deepEqual([d.title, d.kind, d.say], ['NUSAT-26', 'Earth imaging, 418 km up', null]);
   assert.equal(d.about, 'One of a group of small satellites that photograph Earth, run by Satellogic.');
-  assert.deepEqual(facts(d), { Launched: '1 April 2022, from Cape Canaveral, Florida', 'Registered to': 'Argentina',
+  assert.deepEqual(facts(d), { Group: 'ÑuSat', Launched: '1 April 2022, from Cape Canaveral, Florida', 'Owner at launch': 'Satellogic', 'Built by': 'Satellogic',
+    Model: 'NewSat Mark IV', Size: '81 cm long', 'Weight at launch': '41.5 kg', 'Registered to': 'Argentina',
     Speed: '27,600 km/h, once around every 93 minutes', 'Flies over': 'Almost the whole Earth' });
   assert.equal(d.scale, null);
 });
@@ -36,7 +40,7 @@ test('a low satellite without a history says so', () => {
 });
 
 test('GPS goes round twice a day', () => {
-  const d = describe(one({ name: 'GPS 11', family: 'GPS', purpose: 'Navigation', orbit: orbit(2.0056, 0.01, 55) }), {});
+  const d = describe(one({ name: 'GPS 11', family: 'GPS', series: 'GPS', purpose: 'Navigation', orbit: orbit(2.0056, 0.01, 55) }), {});
   assert.match(d.kind, /^Navigation, 20,1\d\d km up$/);
   assert.match(d.say, /^It goes round twice a day, far too high for air to slow it\./);
   assert.match(d.about, /your phone listens to/);
@@ -106,8 +110,40 @@ test('what the lines on the globe mean', () => {
 });
 
 test('where the facts come from: two owners are not the ones in Space-Track', () => {
-  assert.deepEqual(sourceNotes(nusat), [['Real', 'Launch and owner, from the catalogue.'], ['Calculated', 'The rest, from its published orbit.']]);
-  for (const id of ['25544', '50463']) assert.match(sourceNotes({ id })[0][1], /^Launch, from the catalogue\. Owner, /);
+  assert.deepEqual(sourceNotes(nusat), [['Real', 'Launch and country, from Space-Track. Owner, maker, model, size and weight, from GCAT.'], ['Calculated', 'The rest, from its published orbit.']]);
+  assert.equal(sourceNotes({ id: '1' })[0][1], 'Launch and country, from Space-Track.');
+  assert.equal(sourceNotes({ id: '25544', size: '109 m' })[0][1], "Launch, from Space-Track. Country, from CelesTrak's catalogue. Size and weight, from NASA.");
+  assert.match(sourceNotes({ id: '50463', maker: 'x' })[0][1], /^Launch, from Space-Track\. Country, .* from GCAT, NASA and ESA\.$/);
+});
+
+test('the description: its own, its series, the military ones of a series, or its purpose and owner', () => {
+  const about = fields => describe(one({ orbit: orbit(1.0027, 0, 0), ...fields }), {}).about;
+  assert.match(about({ name: 'SXM-7', series: 'Sirius XM' }), /never used\.$/);
+  assert.match(about({ series: 'Sirius XM' }), /^Sends radio/);
+  assert.match(about({ series: 'GSAT', operator: 'C' }), /television/);
+  assert.match(about({ series: 'GSAT', operator: 'D' }), /armed forces/);
+  assert.match(about({ series: 'WGS', operator: 'D' }), /US military/);
+  assert.equal(about({ series: 'Thor', purpose: 'Commercial communications', owner: 'NOR' }), 'A commercial communications satellite, registered to Norway.');
+  assert.equal(about({ purpose: 'Weather', owner: 'UK' }), 'A weather satellite, registered to the United Kingdom.');
+  assert.equal(about({ purpose: 'Weather', owner: null }), 'A weather satellite.');
+});
+
+test('the facts say how many of a series there are, and when a weight is not exact', () => {
+  const two = prepare({ satellites: ['1', '2', '3'].map(id => ({ ...base, id, name: id, series: id === '3' ? undefined : 'KazSat', mass_kg: 1743, mass_about: id === '1', orbit: orbit(1, 0, 0) })), forecasts: {} });
+  const [a, b, c] = two.map(s => facts(describe(s, {})));
+  assert.deepEqual([a.Group, b.Group, c.Group], ['KazSat, 2 of them here', 'KazSat, 2 of them here', undefined]);
+  assert.deepEqual([a['Weight at launch'], b['Weight at launch']], ['About 1,743 kg', '1,743 kg']);
+});
+
+test('every satellite in the list has a description', () => {
+  const [head, ...rows] = readFileSync(new URL('../../src/orbitkeeper/satellites.csv', import.meta.url), 'utf8').trim().split(/\r?\n/)
+    .map(line => [...line.matchAll(/(?:^|,)(?:"([^"]*)"|([^,]*))/g)].map(m => m[1] ?? m[2]));
+  const satellites = rows.map(row => ({ ...base, ...Object.fromEntries(head.map((name, i) => [name, row[i] || undefined])), mass_kg: null, orbit: orbit(1.0027, 0, 0) }));
+  assert.equal(satellites.length, 839);
+  const cards = prepare({ satellites, forecasts: {} }).map(s => ({ ...describe(s, {}), series: s.series }));
+  assert.deepEqual(cards.filter(card => card.about.length < 15).map(card => card.title), []);
+  for (const name of [...Object.keys(ABOUT_SERIES), ...Object.keys(ABOUT_MILITARY)]) assert.ok(cards.some(card => card.series === name), name);
+  for (const name of Object.keys(ABOUT)) assert.ok(satellites.some(s => s.name === name), name);
 });
 
 // --- what the last 12 months say ---

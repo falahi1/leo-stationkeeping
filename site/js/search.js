@@ -28,7 +28,7 @@ export function inOrder(satellites) {
 export function search(ordered, text, shown) {
   const wanted = plain(text.trim());
   const found = ordered.filter(s => wanted
-    ? plain([s.name, s.family, OTHER_NAMES[s.name] ?? '', s.kind].join(' ')).includes(wanted)
+    ? plain([s.name, s.family, s.series ?? '', OTHER_NAMES[s.name] ?? '', s.kind].join(' ')).includes(wanted)
     : shown.has(s.id));
   const groups = new Map;
   for (const s of [...found.filter(s => shown.has(s.id)), ...found.filter(s => !shown.has(s.id))]) {

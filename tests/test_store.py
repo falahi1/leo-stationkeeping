@@ -78,8 +78,8 @@ def test_load_skips_the_first_fortnight_after_launch(tmp_path, first, kept):
 def test_satellite_list():
     with open(ROOT / "src" / "orbitkeeper" / "satellites.csv", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
-    assert list(rows[0]) == ["id", "name", "family", "purpose", "kind", "operator",
-                             "mass_kg", "dry_mass_kg", "history"]
+    assert list(rows[0]) == ["id", "name", "family", "purpose", "kind", "operator", "series",
+                             "launch_owner", "maker", "model", "size", "mass_kg", "mass_about", "dry_mass_kg", "history"]
     ids = [int(r["id"]) for r in rows]
     assert len(ids) == 839 and ids == sorted(set(ids))
     assert sum(r["history"] == "1" for r in rows) == 253
@@ -87,6 +87,10 @@ def test_satellite_list():
     sats = {r["name"]: r for r in rows}
     assert (sats["ISS"]["operator"], sats["NUSAT-26"]["operator"], sats["GPS 11"]["operator"]) == ("C", "B", "D")
     assert sats["ISS"]["mass_kg"] == "420000" and sats["ISS"]["dry_mass_kg"] == ""
+    facts = [sats["GPS 11"][k] for k in ("series", "launch_owner", "maker", "model", "size")]
+    assert facts == ["GPS", "US Space Force", "Lockheed Martin", "GPS III, built on the A2100", "About 14 m across its solar panels"]
+    assert sum(r["maker"] == "" for r in rows) == 27
+    assert not any("?" in value or value != value.strip() for r in rows for value in r.values())
     assert sats["Tiangong"]["mass_kg"] == sats["Tiangong"]["dry_mass_kg"] == ""
     assert all(float(r["dry_mass_kg"]) < float(r["mass_kg"]) for r in rows if r["dry_mass_kg"])
 

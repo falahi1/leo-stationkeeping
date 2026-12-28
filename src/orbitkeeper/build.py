@@ -201,6 +201,9 @@ def _come_down(orbits, studies, f107) -> set[str]:
     return down
 
 
+FACTS = ("series", "launch_owner", "maker", "model", "size")      # left out of a row where not known
+
+
 def _satellites_json(satellites, catalogue, orbits, studies, now):
     built_day = (now.replace(tzinfo=None) - store.ORIGIN) / timedelta(days=1)
     rows = []
@@ -210,6 +213,7 @@ def _satellites_json(satellites, catalogue, orbits, studies, now):
         lift_days = [lift.t for lift in studies[i]["lifts"]] if i in studies else []
         rows.append({
             **{k: s[k] for k in ("id", "name", "family", "purpose", "kind", "operator")},
+            **{k: s[k] for k in FACTS if s[k]}, **({"mass_about": True} if s["mass_about"] else {}),
             **{k: float(s[k]) if s[k] else None for k in ("mass_kg", "dry_mass_kg")},
             "owner": listed.get("COUNTRY"), "launched": _day_in(listed, "LAUNCH"), "site": listed.get("SITE"),
             "has_history": i in studies, "lifts": len(lift_days),

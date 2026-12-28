@@ -17,11 +17,13 @@ export const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US' };
  *   heights              [km], or [lowest, highest] on a long oval.  For low orbits the last
  *                        height confirmed by tracking.  null if not known, and for James Webb
  *   reachKm              its farthest point, from the Earth's centre
+ *   seriesCount          how many of its series there are here, if it has one
  *   usual                if its mass isn't listed, what is usual in its family: see usualTank.  null if
  *                        it is listed, or if it has no family to go by
  */
 export function prepare({ satellites, forecasts }) {
   const usual = new Map([...new Set(satellites.map(s => s.family))].filter(family => family !== MIXED).map(family => [family, usualTank(satellites.filter(s => s.family === family))]));
+  const inSeries = Map.groupBy(satellites, s => s.series);
   return satellites.map(s => {
     const [perDay, eccentricity, inclination] = ['MEAN_MOTION', 'ECCENTRICITY', 'INCLINATION'].map(k => number(s.orbit?.[k]));
     const known = perDay > 0 && eccentricity !== null;
@@ -39,6 +41,7 @@ export function prepare({ satellites, forecasts }) {
       launchYear: number(s.launched?.slice(0, 4)),
       periodMin: known ? 1440 / perDay : null,
       reachKm: known ? axisKm * (1 + eccentricity) : WEBB_KM,
+      seriesCount: s.series ? inSeries.get(s.series).length : null,
       usual: s.mass_kg ? null : usual.get(s.family) ?? null,
     };
   });
