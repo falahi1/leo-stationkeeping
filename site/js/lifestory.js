@@ -1,10 +1,11 @@
 // What "How long will it last?" and "What does it take to stay up?" say.  Only words and sums: life.js
 // puts them on the page.  Parts of a text that are links are [words, address].
-import { kmTo, longMonth, monthYear, shortDate, timeSpan, yearOf } from './format.js';
+import { kmTo, longDate, longMonth, monthYear, shortDate, timeSpan, yearOf } from './format.js';
 import { called, HIGH, LOW, MEDIUM, WEBB } from './satellites.js';
 
 const YEARS_FROM_DAYS = 1200;           // a range that ends later than this is given in years
 const YEARS_YET_DAYS = 730;
+const OLD_SUN_DAYS = 7;                 // as in sun.py: after this the publishing job fails too
 const SOON_DAYS = 45;                   // as in decay.py: a date this near has a narrower range
 
 const WIDE = 'The range is wide because two things are hard to predict: how active the Sun will be, and how the satellite is turned as it flies. An active Sun thickens the thin air up there, so satellites sink faster.';
@@ -124,6 +125,13 @@ export function upkeepStory({ id, name, group, inclination }) {
   return { when: 'No figure to give', source: null, say: group === MEDIUM
     ? "There's too little air this high to pull it down. It only needs an occasional nudge to keep its place, and I don't have a reliable figure for how much."
     : "There's too little air this high to slow it down, and I don't have a reliable figure for the small corrections it makes." };
+}
+
+/** What to say when the Sun's measured activity was already old on the day the data was built, or ''. */
+export function sunNote(sun, builtDay) {
+  const last = sun?.observed.t.at(-1);
+  if (last === undefined || builtDay - last <= OLD_SUN_DAYS) return '';
+  return `The Sun's activity was last measured on ${longDate(last)}. I had to estimate it for the days since, so these numbers are less certain.`;
 }
 
 // --- how far to trust it: the page's own checks, from check.json ---

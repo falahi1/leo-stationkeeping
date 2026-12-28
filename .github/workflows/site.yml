@@ -25,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      sun: ${{ steps.sun.outcome }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -72,6 +74,13 @@ jobs:
             git push origin data
           fi
 
+      - name: Look for old Sun measurements      # failing here only makes the last job fail
+        id: sun
+        continue-on-error: true
+        run: python -m orbitkeeper.sun --data data-branch
+        env:
+          PYTHONPATH: src
+
       - name: Leave the page's tests out
         run: rm -r site/tests
       - uses: actions/upload-pages-artifact@v5
@@ -90,3 +99,14 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v5
         id: deploy
+
+  # Makes the run red, so that somebody looks, but only once the page is out.  The page says it too.
+  sun:
+    needs: [data, publish]
+    if: needs.data.outputs.sun == 'failure'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::The Sun's activity was last measured over a week ago. See the data job for the date."
+          exit 1

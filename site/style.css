@@ -461,7 +461,7 @@ nav a:hover { color: var(--ink); }
 .numbers dt { color: var(--ink-soft); }
 .numbers dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .numbers dd:last-child { font-weight: 400; text-align: right; }
-#life-why { max-width: 60ch; }
+#life-why, #life-sun { max-width: 60ch; }
 
 #about p + p { margin-top: 10px; }
 .points { max-width: 700px; margin: 0; }

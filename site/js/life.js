@@ -1,10 +1,12 @@
 // "How long will it last?", and for higher orbits "What does it take to stay up?".
 import { $, el, labelled, setText, tag, withLinks } from './dom.js';
-import { alongTrackText, lifeStory, lookAheadText, upkeepStory } from './lifestory.js';
+import { msToDay } from './format.js';
+import { alongTrackText, lifeStory, lookAheadText, sunNote, upkeepStory } from './lifestory.js';
 
 /** found is what data.load() gives, byId the prepared satellites, data as in data.js. */
 export function createLife({ found, byId, data }) {
   const loaded = !found.missing.includes('forecasts');
+  const builtDay = msToDay(Date.parse(found.built));
   let shown = null;
 
   function write(sun) {
@@ -15,6 +17,7 @@ export function createLife({ found, byId, data }) {
     $('life-numbers').replaceChildren(...story.numbers.map(([name, value, label]) =>
       el('div', {}, el('dt', {}, name), el('dd', {}, value), el('dd', {}, tag(label)))));
     $('life-why').replaceChildren(...story.whyLabel ? [tag(story.whyLabel), ' '] : [], ...withLinks(story.why ?? []));
+    setText($('life-sun'), story.trust ? sunNote(sun, builtDay) : '');
     $('life-trust').hidden = !story.trust;
 
     const upkeep = upkeepStory(shown);

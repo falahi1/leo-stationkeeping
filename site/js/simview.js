@@ -1,6 +1,7 @@
 // "Run it yourself": loads what a satellite needs, and passes it between the form and the result.
 import { $, isWide, setText, still } from './dom.js';
 import { msToDay } from './format.js';
+import { sunNote } from './lifestory.js';
 import { called } from './satellites.js';
 import { inOrder } from './search.js';
 import { carryOn, OWN, runnable, simulate, whyNot } from './simcase.js';
@@ -50,6 +51,7 @@ export function createSimulator({ found, satellites, byId, data }) {
     $('sim-form').hidden = !foundSun;
     if (!foundSun) return;
     sun = foundSun;
+    setText($('sim-sun'), sunNote(sun, msToDay(Date.parse(found.built))));
     if (sat && !history) {
       withoutHistory(sat);
       return;

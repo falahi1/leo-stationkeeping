@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lifeStory, lookAheadText, alongTrackText, noForecastReason, upkeepStory } from '../js/lifestory.js';
+import { lifeStory, lookAheadText, alongTrackText, noForecastReason, sunNote, upkeepStory } from '../js/lifestory.js';
 import { FAR, HIGH, LOW, MEDIUM, WEBB } from '../js/satellites.js';
 
 const END = 5766;                       // 15 October 2041
@@ -124,4 +124,12 @@ test('without check.json, or with an empty one, that is said instead', () => {
 
 test('reasons name the satellite', () => {
   assert.match(noForecastReason({ ...low, name: 'Terra' }, { reason: 'odd' }), /^Terra /);
+});
+
+test('old measurements of the Sun are said, with their date', () => {
+  const sun = last => ({ observed: { t: [last - 1, last], f107: [100, 101] } });
+  assert.equal(sunNote(sun(347.5), 361), "The Sun's activity was last measured on 14 December 2026. I had to estimate it for the days since, so these numbers are less certain.");
+  assert.equal(sunNote(sun(354.1), 361), '');               // 6.9 days: as usual
+  assert.notEqual(sunNote(sun(353.9), 361), '');
+  assert.equal(sunNote(null, 361), '');
 });

@@ -217,6 +217,15 @@ class Session:
         return reply
 
 
+@pytest.mark.parametrize("days, old", [(0, False), (6.9, False), (7.1, True), (60, True)])
+def test_old_measurements_of_the_sun_are_reported(capsys, days, old):
+    last = SUN.past[0][-1]
+    now = (store.ORIGIN + timedelta(days=float(last + days))).replace(tzinfo=timezone.utc)
+    assert sun_module.main(["--data", str(FIXTURES)], now) == (1 if old else 0)
+    out = capsys.readouterr().out
+    assert "last measured on" in out and out.startswith("::error::") is old
+
+
 def test_fetch_downloads_at_most_once_a_day(tmp_path):
     session = Session()
     assert sun_module.fetch(tmp_path, session, NOW) == []

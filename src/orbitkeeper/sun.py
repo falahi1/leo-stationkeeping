@@ -1,11 +1,16 @@
 """Sun activity as F10.7, the Sun's radio flux in solar flux units.  Files are in <folder>/sun.
 
+Run with src on PYTHONPATH, python -m orbitkeeper.sun --data <folder> fails if the newest
+measured day is over a week old.
+
 Past: the measured days in CelesTrak's table.  Forecast: NOAA's monthly table, then
 CelesTrak's from the month after NOAA's ends.  t is in days since 1 January 2026 UTC.
 """
 
+import argparse
 import csv
 import json
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -17,6 +22,7 @@ from orbitkeeper import store
 
 MAX_AGE = timedelta(days=1)     # download each file at most once a day
 MAX_LOSS_DAYS = 365             # our choice: a forecast this much shorter than the last was cut off
+OLD_DAYS = 7                    # as in site/js/lifestory.js: the page then says when the Sun was last measured
 TIMEOUT_S = 120
 UNREADABLE = csv.Error, KeyError, TypeError, ValueError     # what a parser raises on a bad file
 
@@ -154,3 +160,17 @@ SOURCES = {
     "predicted-solar-cycle.json": (
         "https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json", _parse_noaa),
 }
+
+
+def main(argv=None, now=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--data", required=True, type=Path, help="folder holding the data")
+    last = store.ORIGIN + timedelta(days=float(load(parser.parse_args(argv).data).past[0][-1]))
+    now = now or datetime.now(timezone.utc)
+    old = now.replace(tzinfo=None) - last > timedelta(days=OLD_DAYS)
+    print(f"{'::error::' if old else ''}The Sun's activity was last measured on {last:%Y-%m-%d}.")
+    return int(old)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
