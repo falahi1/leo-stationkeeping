@@ -140,7 +140,7 @@ PYTHONPATH=src python -m orbitkeeper.collect --data ../orbitkeeper-data
 - Orbit data: U.S. Space Command, via [Space-Track.org](https://www.space-track.org).
 - Sun activity: [CelesTrak](https://celestrak.org) for past values and the long-range estimate, [NOAA SWPC](https://www.swpc.noaa.gov) for the forecast to about 2030. The saved 2026 history of NUSAT-26 in `data/` is also from CelesTrak.
 - James Webb and Moon positions: [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/).
-- Satellite masses and purposes: [GCAT](https://planet4589.org/space/gcat/) by Jonathan McDowell, CC BY 4.0. The Space Station's mass is from NASA.
+- Satellite owners at launch, makers, models, sizes, masses and purposes: [GCAT](https://planet4589.org/space/gcat/) by Jonathan McDowell, CC BY 4.0. The Space Station's mass is from NASA.
 - Earth images: NASA Earth Observatory.
 - Orbit sums in the browser: [satellite.js](https://github.com/shashwatak/satellite-js), MIT.
 - Typeface: Hanken Grotesk, SIL Open Font License 1.1.

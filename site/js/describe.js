@@ -1,10 +1,10 @@
 // What the details card says about a satellite.  Only words and sums: details.js puts them on the page.
 import { EARTH_KM, MU_KM3_S2 } from './geometry.js';
-import { count, dayFromIso, farKm, longDate, longMonth, monthName, msToDay, wholeKm, yearOf } from './format.js';
+import { count, dayFromIso, farKm, longDate, longMonth, massText, monthName, msToDay, wholeKm, yearOf } from './format.js';
 import { cut } from './heights.js';
 import { ISS, LOW, OWNER_FIXES, WEBB, WEBB_KM } from './satellites.js';
 import { MIN_DAYS } from './replay.js';
-import { ABOUT, ABOUT_FAMILY, OWNERS, SITES } from './words.js';
+import { ABOUT, ABOUT_MILITARY, ABOUT_SERIES, A_SATELLITE, OWNERS, SITES } from './words.js';
 
 const DAY_TURN_MIN = 1436.07;           // the Earth turns once against the stars
 
@@ -33,16 +33,29 @@ export function shortHeight({ id, group, heights }, distanceKm) {
  * and undefined while they are being worked out; lon, the degrees east it is over.
  */
 export function describe(sat, { distanceKm, moonKm, lon }) {
-  const facts = [['Launched', launch(sat)], ['Registered to', sat.owner && (OWNERS[sat.owner] ?? sat.owner)]];
+  const { series, seriesCount, launch_owner, maker, model, size, mass_kg, mass_about } = sat;
+  const facts = [['Group', series && (seriesCount > 1 ? `${series}, ${seriesCount} of them here` : series)],
+    ['Launched', launch(sat)], ['Owner at launch', launch_owner], ['Built by', maker], ['Model', model], ['Size', size],
+    [sat.id === ISS ? 'Weight' : 'Weight at launch', mass_kg && `${mass_about ? 'About ' : ''}${massText(mass_kg)}`],
+    ['Registered to', ownerName(sat)]];
   const card = sat.group === LOW ? describeLow(sat) : sat.id === WEBB ? describeWebb(distanceKm, moonKm) : describeHigh(sat, lon);
   return {
     title: sat.id === ISS ? 'International Space Station' : sat.name,
     kind: [card.purpose ?? sat.purpose, card.where ?? whereabouts(sat)].filter(Boolean).join(', '),
     say: card.say,
-    about: ABOUT[sat.name] ?? ABOUT_FAMILY[sat.family] ?? card.about ?? '',
+    about: ABOUT[sat.name] ?? (sat.operator === 'D' ? ABOUT_MILITARY[series] : null) ?? ABOUT_SERIES[series ?? sat.family] ?? plainly(sat),
     facts: [...facts, ...card.facts].filter(([, value]) => value),
     scale: card.scale ?? null,
   };
+}
+
+const ownerName = ({ owner }) => owner && (OWNERS[owner] ?? owner);
+
+// For one without a description of its own: what its purpose and owner say.
+function plainly(sat) {
+  const what = A_SATELLITE[sat.purpose], owner = ownerName(sat);
+  if (!what) return '';
+  return `${what}${owner ? `, registered to ${/^(United|European) /.test(owner) ? 'the ' : ''}${owner}` : ''}.`;
 }
 
 function launch({ launched, site }) {
@@ -92,7 +105,7 @@ function describeHigh({ heights, periodMin, inclination }, lon) {
   else if (drifting) lap = `${hours.toFixed(1)} hours`;
   else if (daily) lap = 'Just under 24 hours';
   return {
-    say, about: daily ? 'One of the satellites that circle at the same speed the Earth turns.' : '',
+    say,
     facts: [['Speed', !oval && speed(heights[0])], ['One lap', lap],
       ['Stays above', overOneSpot && Number.isFinite(lon) && `The equator at ${Math.abs(lon).toFixed(1)}° ${lon < 0 ? 'west' : 'east'}`]],
     scale: { low: oval ? heights[0] : null, high: heights.at(-1), about: false },
@@ -108,9 +121,14 @@ export function viewText(sat, moonShown) {
 }
 
 /** Where the facts come from: [label, words] for each kind. */
-export function sourceNotes({ id }) {
-  const real = id in OWNER_FIXES ? "Launch, from the catalogue. Owner, from CelesTrak's catalogue." : 'Launch and owner, from the catalogue.';
-  return [['Real', real], ['Calculated', 'The rest, from its published orbit.']];
+export function sourceNotes({ id, launch_owner, maker, model, size, mass_kg }) {
+  const real = [id in OWNER_FIXES ? "Launch, from Space-Track. Country, from CelesTrak's catalogue." : 'Launch and country, from Space-Track.'];
+  const listed = [launch_owner && 'owner', maker && 'maker', model && 'model', size && 'size', mass_kg && 'weight'].filter(Boolean);
+  if (listed.length) {
+    const words = listed.length > 1 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed[0];
+    real.push(`${words[0].toUpperCase()}${words.slice(1)}, from ${id === ISS ? 'NASA' : id === WEBB ? 'GCAT, NASA and ESA' : 'GCAT'}.`);
+  }
+  return [['Real', real.join(' ')], ['Calculated', 'The rest, from its published orbit.']];
 }
 
 // --- height histories ---

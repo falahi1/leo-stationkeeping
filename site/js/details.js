@@ -19,7 +19,7 @@ export function createDetails({ built, forecasts, heights, placeOf, onHistory })
     const card = describe(sat, { distanceKm: sat.id === WEBB ? place && place.km : undefined, moonKm: moon?.km ?? null, lon: place?.lon ?? null });
     setText($('name'), card.title);
     setText($('kind'), card.kind);
-    setText($('about'), card.about);
+    setText($('what'), card.about);
     $('facts').replaceChildren(...card.facts.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
     $('facts-label').replaceChildren(...sourceNotes(sat).flatMap(([label, words]) => [tag(label), ` ${words} `]));
     if (card.say !== null) setText($('say'), card.say);

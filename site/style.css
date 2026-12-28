@@ -212,7 +212,8 @@ nav a:hover { color: var(--ink); }
 .card { position: relative; }
 .card h2 { padding-right: 48px; overflow-wrap: anywhere; }
 .card .kind { margin: 3px 0 12px; color: var(--ink-soft); }
-.card .say { max-width: 42ch; margin: 0 0 8px; }
+.card .what, .card .say { max-width: 42ch; margin: 0 0 8px; }
+.card .what:empty { display: none; }
 /* Room for the sentence that comes with the heights, so that nothing below it moves. */
 .card .say.two-lines { min-height: 3em; }
 .card .say.three-lines { min-height: 4.5em; }
@@ -251,9 +252,7 @@ nav a:hover { color: var(--ink); }
 .will-play .play-history[hidden] { display: inline-flex !important; visibility: hidden; }
 .play-history svg { width: 18px; height: 18px; margin-left: -4px; }
 #more { margin: 14px 0 0; }
-#more p:not(.caption) { margin: 10px 0 12px; }
-#more p:empty { display: none; }
-#facts { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; margin: 0; line-height: 1.4; }
+#facts { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; margin: 12px 0 0; line-height: 1.4; }
 #facts dt { color: var(--ink-soft); }
 #facts dd { margin: 0; }
 #facts-label { margin-top: 10px; }

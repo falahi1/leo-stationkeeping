@@ -163,7 +163,8 @@ def test_nusat26(site):
     assert (s["name"], s["owner"], s["launched"]) == ("NUSAT-26", "ARGN", "2022-04-01")
     assert (s["lifts"], s["lifts_12_months"], s["mass_kg"]) == (10, 0, 41.5)
     assert (s["operator"], s["kind"]) == ("B", "Earth imaging")
-    assert s["orbit"] == orbit(NUSAT26) and "far" not in s
+    assert [s[k] for k in build.FACTS] == ["ÑuSat", "Satellogic", "Satellogic", "NewSat Mark IV", "81 cm long"]
+    assert s["orbit"] == orbit(NUSAT26) and "far" not in s and "mass_about" not in s
 
     t, h = store.load(FIXTURES, NUSAT26)
     heights = read(site / "heights" / f"{NUSAT26}.json")
