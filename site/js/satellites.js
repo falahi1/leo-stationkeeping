@@ -42,6 +42,12 @@ export function prepare({ satellites, forecasts }) {
 /** The zoom at which its whole orbit fits: it then reaches share Earth radii at zoom 1.  Low orbits all fit at 1. */
 export const fitZoom = ({ group, reachKm }, { share = 0.84, distanceKm = reachKm } = {}) => group === LOW ? 1 : share * EARTH_KM / distanceKm;
 
+/** What to call one in the middle of a sentence. */
+export const called = ({ id, name }) => id === ISS ? 'the Space Station' : name;
+
+/** Known to have no engine, so nothing can lift them but a visiting spacecraft. */
+export const hasNoEngine = ({ name, family }) => name === 'Hubble' || family === 'Dove';
+
 const number = value => value === null || value === undefined || value === '' || isNaN(value) ? null : Number(value);
 
 // An orbit whose lowest and highest points are close is given by the height between them.

@@ -11,7 +11,9 @@ const ifYear = year => year ? { year: 'numeric' } : {};
 export const longDate = (t, { year = true } = {}) => inUtc(t, { day: 'numeric', month: 'long', ...ifYear(year) });
 export const shortDate = (t, { year = false } = {}) => inUtc(t, { day: 'numeric', month: 'short', ...ifYear(year) });
 export const monthName = t => inUtc(t, { month: 'long' });
+export const shortMonth = t => inUtc(t, { month: 'short' });
 export const monthYear = t => inUtc(t, { month: 'short', year: 'numeric' });
+export const longMonth = t => inUtc(t, { month: 'long', year: 'numeric' });
 export const yearOf = t => new Date(dayToMs(t)).getUTCFullYear();
 
 /** The time of day where the visitor is, as 19:31. */
@@ -31,6 +33,36 @@ export function farKm(km) {
   if (km >= 1e6) return `${(km / 1e6).toFixed(1)} million`;
   return count(km >= 1e4 ? Math.round(km / 100) * 100 : Math.round(km));
 }
+
+/** The same text, with no line break between a number and its unit. */
+export const unbroken = text => text.replace(/(\d) (?=(km|kg|g|m\/s|tonnes)\b)/g, '$1\u00a0');
+
+/** An amount of fuel: 690 g, 2.3 kg, 470 kg, 5.9 tonnes. */
+export function fuelText(kg) {
+  if (kg <= 0) return 'none';
+  if (kg < 0.01) return 'under 10 g';
+  if (kg < 0.995) return `${Math.round(kg * 100) * 10} g`;
+  if (kg < 9.95) return `${kg.toFixed(1)} kg`;
+  if (kg < 995) return `${kg < 100 ? Math.round(kg) : Math.round(kg / 10) * 10} kg`;
+  return `${kg < 9950 ? (kg / 1000).toFixed(1) : count(Math.round(kg / 1000))} tonnes`;
+}
+
+/** The mass of a satellite: 41.5 kg, 7,547 kg, 420 tonnes. */
+export function massText(kg) {
+  if (kg >= 1e4) return `${count(Math.round(kg / 1000))} tonnes`;
+  return `${count(kg < 100 ? Number(kg.toFixed(1)) : Math.round(kg))} kg`;
+}
+
+export const pushText = mps => mps < 0.095 ? 'under 0.1 m/s' : `${mps < 9.95 ? mps.toFixed(1) : count(Math.round(mps))} m/s`;
+
+/** A length of time: "12 days", "18 months", "2½ years". */
+export function duration(days) {
+  if (days < 60) return plural(Math.round(days), 'day');
+  if (days < 700) return plural(Math.round(days / 30.44), 'month');
+  const halves = Math.round(days / 365.25 * 2);
+  return `${Math.floor(halves / 2)}${halves % 2 ? '½' : ''} years`;
+}
+export const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
 
 const WEEKS = ['week', 7, 1], MONTHS = ['month', 30.44, 1], YEARS = ['year', 365.25, 0.5];
 

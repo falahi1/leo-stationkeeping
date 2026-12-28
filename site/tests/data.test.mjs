@@ -60,3 +60,17 @@ test('a height file that is missing or damaged is null, and is asked for again n
     assert.equal((await data.heights('1')).h[1], 419);
   }
 });
+
+test("the Sun's activity and the checks are loaded once, and are null if they can't be used", async () => {
+  const curve = { t: [0, 1], f107: [100, 101] };
+  const sun = { observed: curve, forecast: { t: [1, 2], mid: [120, 121], end: 2 }, density: { table: [[0, 1, 7]], sun_scaling: [[400, 1]] } };
+  const check = { along_track: { summary: {} }, look_ahead: {} };
+  const { data, asked } = site({ 'data/sun.json': sun, 'data/check.json': check });
+  assert.deepEqual([await data.sun(), await data.check(), await data.sun()], [sun, check, sun]);
+  assert.equal(asked.length, 2);
+  for (const bad of [undefined, new TypeError('offline'), 'cut off {', {}, null]) {
+    const broken = site({ 'data/sun.json': bad, 'data/check.json': bad }).data;
+    assert.deepEqual([await broken.sun(), await broken.check()], [null, null]);
+  }
+  assert.equal(await site({ 'data/sun.json': { ...sun, observed: { t: [0, 1], f107: [100, null] } } }).data.sun(), null);
+});

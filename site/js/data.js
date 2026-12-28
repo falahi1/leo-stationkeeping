@@ -3,7 +3,8 @@
 /**
  * load() gives {built, satellites, forecasts, far, missing}.  It fails without satellites.json.
  * The others can be left out: missing then names them.
- * heights(id) gives {t, h, lifts}, or null if there is no usable file.  Each file is loaded once.
+ * heights(id) gives {t, h, lifts}, sun() gives sun.json and check() check.json, or null if there is no
+ * usable file.  Each file is loaded once.
  */
 export function createData(get = fetch) {
   const read = async path => {
@@ -12,6 +13,15 @@ export function createData(get = fetch) {
     return reply.json();
   };
   const kept = new Map();
+  const once = (path, usable) => {
+    if (!kept.has(path)) {
+      kept.set(path, read(path).then(file => usable(file) ? file : null).catch(() => null).then(file => {
+        if (!file) kept.delete(path);                   // so that it is asked for again next time
+        return file;
+      }));
+    }
+    return kept.get(path);
+  };
 
   return {
     async load() {
@@ -22,21 +32,16 @@ export function createData(get = fetch) {
       return { ...listed, forecasts: forecasts ?? {}, far, missing };
     },
 
-    heights(id) {
-      if (!kept.has(id)) {
-        kept.set(id, read(`heights/${id}.json`).then(file => usable(file) ? file : null, () => null).then(file => {
-          if (!file) kept.delete(id);                   // so that the next pick tries again
-          return file;
-        }));
-      }
-      return kept.get(id);
-    },
+    heights: id => once(`heights/${id}.json`, usableHeights),
+    sun: () => once('sun.json', usableSun),
+    check: () => once('check.json', file => Boolean(file.along_track && file.look_ahead)),
   };
 }
 
-function usable({ t, h, lifts }) {
-  return [t, h, lifts].every(Array.isArray) && t.length > 1 && t.length === h.length
-    && t.every(Number.isFinite) && h.every(Number.isFinite);
-}
+const isCurve = (t, values) => [t, values].every(list => Array.isArray(list) && list.length > 1 && list.every(Number.isFinite))
+  && t.length === values.length;
+const usableHeights = ({ t, h, lifts }) => isCurve(t, h) && Array.isArray(lifts);
+const usableSun = ({ observed, forecast, density }) => isCurve(observed.t, observed.f107) && isCurve(forecast.t, forecast.mid)
+  && Number.isFinite(forecast.end) && density.table.length > 0 && density.sun_scaling.length > 0;
 
 export const data = createData((...asked) => fetch(...asked));
