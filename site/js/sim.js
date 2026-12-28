@@ -40,7 +40,7 @@ const speed = (r, a) => Math.sqrt(MU_KM3_S2 * (2 / r - 1 / a));
  * measured day, then as in the middle forecast.  A run never goes past the end of that forecast.
  *
  * Options
- *   startDay, endDay   days.  startDay can't be before the first measured day
+ *   startDay, endDay   days.  startDay can't be before the first measured day, nor endDay before startDay
  *   startKm            height at the start
  *   dragM2Kg           B, m²/kg
  *   massKg             mass at the start, with its fuel
@@ -48,8 +48,8 @@ const speed = (r, a) => Math.sqrt(MU_KM3_S2 * (2 / r - 1 / a));
  *   ispS               specific impulse, s
  *   beyondKm           null for Hohmann lifts, or how far past the new height bi-elliptic ones climb
  * and one of these, or neither for no lifts:
- *   lifts              real lifts, [day, from km, to km, ...], in order, as in heights/<id>.json.  The
- *                      run is put back on the tracked heights at each one
+ *   lifts              real lifts, [day, from km, to km, ...], as in heights/<id>.json: in order, and none
+ *                      before startDay.  The run is put back on the tracked heights at each one
  *   lowestKm, raiseKm  lift by raiseKm whenever it sinks to lowestKm
  *
  * Results
@@ -79,14 +79,16 @@ export function runSim(options, sun, stepDays = STEP_DAYS) {
   let next = 0, from = startKm; // the next real lift, and the height after the last one
 
   const addPoint = () => {
-    if (run.t.at(-1) === t && run.h.at(-1) === h) return;
     run.t.push(t);
     run.h.push(h);
     run.fuel.push(fuel);
   };
+  const addNewPoint = () => {
+    if (run.t.at(-1) !== t || run.h.at(-1) !== h) addPoint();
+  };
 
   function lift() {
-    addPoint();
+    addNewPoint();
     const [h1, h2] = lifts ? lifts[next++].slice(1, 3) : [h, h + raiseKm];
     if (lifts) run.misses.push({ day: t, missKm: h - h1, trackedDropKm: from - h1, modelDropKm: from - h });
     const push = burns(h1, h2, beyondKm).dv.reduce((sum, dv) => sum + Math.abs(dv), 0);
@@ -137,7 +139,7 @@ export function runSim(options, sun, stepDays = STEP_DAYS) {
     else if (t < end) sink();
     else break;
   }
-  addPoint();
+  addNewPoint();
   if (h <= DOWN_KM) run.down = t;
   run.outcome = run.down !== null ? 'down' : endDay > end ? 'sun-end' : 'up';
   return run;
@@ -178,14 +180,15 @@ function check(options, sun) {
   const isPositive = value => Number.isFinite(value) && value > 0;
   const fine = {
     startDay: Number.isFinite(startDay) && startDay >= sun.observed.t[0],
-    endDay: Number.isFinite(endDay),
+    endDay: Number.isFinite(endDay) && endDay >= startDay,
     startKm: Number.isFinite(startKm),
     dragM2Kg: Number.isFinite(dragM2Kg) && dragM2Kg >= 0,
     massKg: isPositive(massKg),
     fuelKg: fuelKg >= 0 && (fuelKg < massKg || fuelKg === Infinity),
     ispS: isPositive(ispS),
     beyondKm: beyondKm === null || Number.isFinite(beyondKm) && beyondKm >= 0,
-    lifts: lifts === null || lifts.every(lift => lift.slice(0, 3).every(Number.isFinite)),
+    lifts: lifts === null || lifts.every((lift, i) =>
+      lift.slice(0, 3).every(Number.isFinite) && lift[0] >= (i ? lifts[i - 1][0] : startDay)),
     lowestKm: Number.isFinite(lowestKm),
     raiseKm: lifts !== null || lowestKm <= 0 || isPositive(raiseKm),
   };

@@ -64,12 +64,14 @@ test('fuel follows the rocket equation', () => {
 
 // --- sinking ---
 
+// Made-up air: one layer, scale height 60 km.
+const density = { mean_radius_km: 6378.137, f107_ref: 150, table: [[400, 4e-12, 60]], sun_scaling: [[0, 0.01]] };
+
 test('with steady air it sinks as the exact solution', () => {
-  // One layer, scale height 60 km, Sun at the reference: with g = B rho0 sqrt(mu a) nearly constant,
-  // exp(z / H) falls in a straight line, so the time to sink from z1 to z2 is H (e^(z1/H) - e^(z2/H)) / g.
+  // Sun at the reference: with g = B rho0 sqrt(mu a) nearly constant, exp(z / H) falls in a
+  // straight line, so the time to sink from z1 to z2 is H (e^(z1/H) - e^(z2/H)) / g.
   const steady = {
-    observed: { t: [0, 1], f107: [150, 150] }, forecast: { end: 4000, t: [0, 4000], mid: [150, 150] }, floor: 67,
-    density: { mean_radius_km: 6378.137, f107_ref: 150, table: [[400, 4e-12, 60]], sun_scaling: [[0, 0.01]] },
+    observed: { t: [0, 1], f107: [150, 150] }, forecast: { end: 4000, t: [0, 4000], mid: [150, 150] }, floor: 67, density,
   };
   const B = 0.02, H = 60;
   const run = runSim({ ...past(n26), startDay: 0, endDay: 4000, startKm: 420, dragM2Kg: B }, steady);
@@ -77,6 +79,19 @@ test('with steady air it sinks as the exact solution', () => {
   const middle = run.h.findIndex(h => h < 410), h2 = run.h[middle];
   const g = B * 4e-12 * Math.sqrt(3.986004418e14 * (6378.137 + (420 + h2) / 2) * 1e3) * 86.4;
   near(run.t[middle], H * (Math.exp(20 / H) - Math.exp((h2 - 400) / H)) / g, 0.01);
+});
+
+test('the forecast never goes below the floor', () => {
+  // The forecast falls from 97 to 37 and climbs back, so it is held at 67 from day 5 to day 15.
+  // As above, but g also follows the Sun: g days becomes g times the integral of e^(0.01 (F10.7 - 150)).
+  const quiet = {
+    observed: { t: [-1, 0], f107: [97, 97] }, forecast: { end: 20, t: [0, 10, 20], mid: [97, 37, 97] }, floor: 67, density,
+  };
+  const run = runSim({ ...past(n26), startDay: 0, endDay: 20, startKm: 420, dragM2Kg: 0.02 }, quiet);
+  const [atStart, atFloor] = [97, 67].map(f107 => Math.exp(0.01 * (f107 - 150)));
+  const days = 2 * (atStart - atFloor) / (0.01 * 6) + 10 * atFloor;
+  const g = 0.02 * 4e-12 * Math.sqrt(3.986004418e14 * (6378.137 + (420 + run.h.at(-1)) / 2) * 1e3) * 86.4;
+  near(run.h.at(-1), 400 + 60 * Math.log(Math.exp(20 / 60) - g * days / 60), 0.001);
 });
 
 test('half the step gives the same answer', () => {
@@ -98,6 +113,14 @@ test('NUSAT-26, real burns', () => {
   assert.equal(Math.round(realRun.h.at(-1)), 420);
   assert.equal(Math.round(n26.last[1]), 418);
   assert.equal(realRun.outcome, 'up');
+});
+
+test('the drops before each real lift, tracked and modelled', () => {
+  realRun.misses.forEach((miss, i) => {
+    const top = i ? n26.lifts[i - 1][2] : n26.first[1];
+    near(miss.trackedDropKm, top - n26.lifts[i][1], 1e-9);
+    near(miss.trackedDropKm - miss.modelDropKm, miss.missKm, 1e-9);
+  });
 });
 
 test('NUSAT-26, my rules: 9 lifts by June 2025', () => {
@@ -155,14 +178,26 @@ test('the points are few, and between them the chart is right to 0.3 km', () => 
   }
 });
 
+test('a lift has a point before and after it, even back to the modelled height', () => {
+  const start = past(n26), day = start.startDay + 10;
+  const before = runSim({ ...start, endDay: day }, sun).h.at(-1);
+  const run = runSim({ ...start, endDay: day, lifts: [[day, before - 2, before]] }, sun);
+  assert.deepEqual(run.t.slice(-2), [day, day]);
+  near(run.fuel.at(-2) - run.fuel.at(-1), run.lifts[0][4], 1e-12);
+  assert.ok(run.fuel.at(-1) < FUEL_KG);
+});
+
 test('numbers that make no sense are refused', () => {
   const good = { ...fromToday(n26), lowestKm: 418, raiseKm: 5 };
   runSim(good, sun);
+  assert.equal(runSim({ ...good, endDay: good.startDay }, sun).t.length, 1);
   const bad = [
     { raiseKm: 0 }, { raiseKm: -1 }, { raiseKm: undefined }, { raiseKm: NaN }, { lowestKm: Infinity },
     { startDay: NaN }, { startDay: -1e15 }, { endDay: Infinity }, { startKm: Infinity }, { dragM2Kg: -0.02 },
     { dragM2Kg: NaN }, { massKg: 0 }, { fuelKg: NaN }, { fuelKg: 50 }, { ispS: 0 }, { beyondKm: NaN },
-    { lifts: [[NaN, 418, 425]] },
+    { lifts: [[NaN, 418, 425]] }, { endDay: good.startDay - 1 },
+    { lifts: [[good.startDay - 1, 418, 425]] },                                 // before the start
+    { lifts: [[good.startDay + 9, 418, 425], [good.startDay + 5, 418, 425]] },  // out of order
   ];
   for (const change of bad) {
     assert.throws(() => runSim({ ...good, ...change }, sun), RangeError, JSON.stringify(change));
