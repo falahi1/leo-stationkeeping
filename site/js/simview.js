@@ -35,7 +35,7 @@ export function createSimulator({ found, satellites, byId, data }) {
     setTimeout(() => {
       if (mine !== request || !loading) return;
       setText($('sim-wait'), form.settings ? '' : 'Loading.');
-      say('Loading its height history.');
+      say(sat ? 'Loading its height history.' : 'Loading.');
       result.fade();
     }, SLOW_MS);
     const [foundSun, history] = await Promise.all([data.sun(), sat && data.heights(id)]);
