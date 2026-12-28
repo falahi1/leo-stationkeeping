@@ -1,9 +1,8 @@
 name: Tests
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:          # site.yml runs these before it publishes, so also on every push to main
 
 permissions:
   contents: read

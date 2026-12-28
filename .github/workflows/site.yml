@@ -1,31 +1,36 @@
 name: Site
 
-# Keeps the tracking data on the data branch up to date.  Run the seed (seed.yml) once first.
-# The schedule and the manual start work only once this file is on the default branch;
-# until then, push a branch named collect-test.
+# Collects the latest orbits, builds the page's data and publishes the page.  If anything fails,
+# the last good page stays up.  Needs the data branch: run the seed (seed.yml) once first.
 # GitHub turns the schedule off after 60 days without repository activity.
 on:
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
   push:
-    branches: [collect-test]
+    branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: tracking-data    # shared with the seed: one writer of the data branch at a time
+  cancel-in-progress: false     # a new run may replace one that is waiting, never one that has started
 
 jobs:
-  collect:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  data:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install numpy requests
+      - run: pip install numpy scipy matplotlib sgp4 requests
 
       - name: Check out the data branch
         run: |
@@ -40,14 +45,23 @@ jobs:
           git fetch --depth=1 origin data
           git worktree add -B data data-branch FETCH_HEAD
 
-      - name: Collect the latest orbits
+      - name: Collect the latest orbits      # asks for nothing if the last ones are under an hour old
+        id: collect
         run: python -m orbitkeeper.collect --data data-branch
         env:
           PYTHONPATH: src
           SPACETRACK_USER: ${{ secrets.SPACETRACK_USER }}
           SPACETRACK_PASS: ${{ secrets.SPACETRACK_PASS }}
 
-      - name: Commit the new data          # skipped if anything above failed
+      - name: Build the page's data
+        run: python -m orbitkeeper.build --data data-branch --out site/data
+        env:
+          PYTHONPATH: src
+          MPLBACKEND: Agg
+
+      # The build also puts the Sun files and far.json there, for the next run to use again.
+      - name: Commit the new data             # even if the build failed
+        if: always() && steps.collect.outcome == 'success'
         working-directory: data-branch
         run: |
           git add -A -- . ':!*.tmp' ':!*.tmp/**'
@@ -57,3 +71,22 @@ jobs:
             git commit -m "Update tracking data"
             git push origin data
           fi
+
+      - name: Leave the page's tests out
+        run: rm -r site/tests
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    needs: [tests, data]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy
