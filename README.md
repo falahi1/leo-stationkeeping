@@ -93,7 +93,7 @@ There is no server. GitHub Actions does this every six hours, and on every chang
 2. **Build** small data files with Python: heights, lifts, drag, forecasts and checks.
 3. **Publish** the page to GitHub Pages, if that worked and all tests pass. Otherwise the last good page stays up.
 
-A satellite leaves the page when it comes down. Space-Track gives the date for some. For the rest I go by its last orbit: if even my slowest forecast has it down by the time the other low satellites were last tracked, it is left out.
+A satellite leaves the page when it comes down. If Space-Track gives the date, I use that. Otherwise I go by its last orbit: if even my slowest forecast has it down by the time the other low satellites were last tracked, it is left out. So is any satellite with no new orbit for 14 days.
 
 The globe and the simulator run in the visitor's browser, which never contacts Space-Track. The Python and JavaScript models are tested against each other.
 

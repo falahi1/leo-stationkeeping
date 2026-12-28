@@ -1,7 +1,7 @@
 """Where James Webb and the Moon are, from NASA JPL Horizons.  Kept in <folder>/far.json.
 
-Webb for nearly five days, so that a few missed builds don't lose it, and the Moon for 28 days, a little over one lap, so that its
-path can be drawn.  Positions are km from the Earth's centre in the ICRF, whose axes are
+Webb for nearly five days, so that a few missed builds don't lose it, and the Moon for 28
+days, a little over one lap, so that its path can be drawn.  Positions are km from the Earth's centre in the ICRF, whose axes are
 fixed in space: x towards the March equinox and z towards the north pole of 2000.
 t is in days since 1 January 2026 UTC.
 """
