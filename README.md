@@ -16,11 +16,11 @@ Built by [Fazley Alahi](https://github.com/falahi1) as an engineering portfolio 
 
 Low satellites fly through very thin air. It slows them, so they sink, and the lower they get the faster they sink. To stay up, they have to be lifted.
 
-- **Globe:** 836 satellites, placed from their published orbits. 253 of them are in low orbit, and those have a height history.
+- **Globe:** 836 satellites on 27 December 2026, placed from their published orbits. 253 of them were in low orbit, and those have a height history.
 - **How long will it last?** A range of dates for a low satellite to come down if nothing lifts it.
 - **Run it yourself:** replay a satellite's past beside its tracking, or fly it from today until the fuel is gone.
 
-Not every low satellite gets a forecast. On 27 December 2026, 231 of the 253 had one. For the rest, the page says why not.
+Not every low satellite gets a forecast. On that day, 231 of the 253 had one. For the rest, the page says why not.
 
 Every number on the page has one of four labels, used here too:
 
@@ -45,9 +45,9 @@ Every number on the page has one of four labels, used here too:
 | Lifts a year | 41.7 / 10 = 4.2 | Calculated |
 | Push a year | 4.2 × 5.6 m/s = 23 m/s | Calculated |
 
-- **The height matters.** The page's model, given the Sun's measured activity in 2026, makes 4 lifts if it holds NUSAT-26 at 432 to 442 km. It makes 5 at 415 to 425 km and 3 at 450 to 460 km (Simulated).
-- **The lift size matters.** Lifts of 5 km would need to be twice as frequent, for the same push a year.
-- **These lifts didn't happen.** Tracking shows none in 2026. The last real one was in June 2025, the tenth in 11 months. Those were 3 to 12 km each.
+- **Why 10 km?** It is a round number, chosen by me (Assumed). The satellite's real lifts, ten between July 2024 and June 2025, were 3 to 12 km, with a median of 6.7 km (Real). At that size it would need about 6 a year (Calculated), for the same push a year.
+- **The height matters.** I also ran the page's model through 2026 with the Sun's measured activity, starting at the top of a 10 km band (Simulated). It makes 4 lifts between 432 and 442 km, 5 between 415 and 425 km, and 3 between 450 and 460 km.
+- **No such lifts happened.** Tracking shows none in 2026.
 
 Further down, the older results give about 10 burns a year. They use a faster rate and smaller lifts: see [why the two differ](#why-10-burns-a-year-here-and-4-at-the-top).
 
@@ -64,7 +64,7 @@ These results compare the model (Simulated) with tracking (Real), on 27 December
 | Start 180 days in the past | 191 | 158 |
 | Start a year in the past | 117 | **26** |
 
-**The one-year result is weak.** Typically, the model made them fall 35% too far.
+**The one-year result is weak.** Typically, the model made them fall 35% too far, so dates that far ahead tend to be early. A likely cause, not proven, is how my model scales the air density with the Sun. The table of air density is Vallado's, but the scaling is my own approximation (Assumed).
 
 The last three tests use only the tracking known at the start, but the Sun's real activity afterwards. So they test the model, not the Sun forecast.
 
@@ -74,11 +74,11 @@ Planet's Doves are harder to model, because they change their drag on purpose. I
 
 **Replays of real lifts**
 - NUSAT-26: typically 1.3 km out just before a lift, and 4.2 km at worst. The model restarts from the tracked height after each lift. In the 18 months since the last one it has run on its own, and says 420 km where tracking says 418.
-- NUSAT-37 is the worst of the 14 I can replay. It ended about 21 km too high.
+- Of the 14 I can replay, NUSAT-37 ended furthest out, about 21 km too high. The biggest miss before a lift was NUSAT-39's: 30 km too low after 105 days.
 - Without those restarts, NUSAT-26 was 13 km too low after a year.
 
 **What wasn't checked**
-- Satellites without enough tracking, and everything in a higher orbit.
+- Satellites without enough tracking, and everything in a higher orbit. The four tests also leave out satellites that have come down.
 - Any other kind of Sun. All the tests cover the same stretch of its activity, from June 2024 on.
 
 **What the model leaves out:** steering, dodging debris, solar storms, and fuel used before a run starts. Fuel and engine are mostly assumed. For NUSAT-26 I assume a full 3 kg tank in June 2024 and a hydrazine engine with a specific impulse of 220 s.
@@ -92,6 +92,8 @@ There is no server. GitHub Actions does this every six hours, and on every chang
 1. **Collect** the latest orbits from Space-Track, and add them to the stored histories on the `data` branch.
 2. **Build** small data files with Python: heights, lifts, drag, forecasts and checks.
 3. **Publish** the page to GitHub Pages, if that worked and all tests pass. Otherwise the last good page stays up.
+
+A satellite leaves the page when it comes down. Space-Track gives the date for some. For the rest I go by its last orbit: if even my slowest forecast has it down by the time the other low satellites were last tracked, it is left out.
 
 The globe and the simulator run in the visitor's browser, which never contacts Space-Track. The Python and JavaScript models are tested against each other.
 
@@ -149,7 +151,7 @@ None of them endorses this project.
 
 ## The earlier version
 
-Before the page I built a Streamlit app, which is still up: **[leo-stationkeeping.streamlit.app](https://leo-stationkeeping.streamlit.app)**. The rest of this README covers its method and results.
+Before the page I built a Streamlit app: **[leo-stationkeeping.streamlit.app](https://leo-stationkeeping.streamlit.app)**. It may be asleep, or ask for a password. The rest of this README covers its method and results.
 
 | Part | What it does |
 |---|---|
@@ -207,7 +209,7 @@ These come from one saved TLE and the 0.143 km/day that SGP4 gives for it, so th
 
 #### Stationkeeping budget (Simulated)
 
-Assumed: a burn raises the satellite 5 km, from the bottom of a ±5 km band to its middle. The rate stays at 0.143 km/day. The satellite weighs 40 kg and has a cold gas engine with Isp = 65 s. The page uses other numbers: 41.5 kg (GCAT) and an assumed hydrazine engine with Isp = 220 s. The real engine isn't known to me.
+Assumed: a burn raises the satellite 5 km, from the bottom of a ±5 km band to its middle. The rate stays at 0.143 km/day. The satellite weighs 40 kg and has a cold gas engine with Isp = 65 s. The page uses other numbers: 41.5 kg (GCAT) and an assumed hydrazine engine with Isp = 220 s. I don't know the real engine, and it matters: NUSAT-26's ten real lifts add up to 36.4 m/s, which takes 2.3 kg of fuel at 65 s but 0.69 kg at 220 s (Calculated, from 41.5 kg).
 
 | Quantity | Value |
 |---|---|
@@ -285,21 +287,23 @@ On first run, `skyfield` will download two small data files (~1 MB); these are c
 - Steady-state ΔV/year: `ṙ × 365.25 × v_circ / (2a)` — independent of window size
 - **Solar activity multiplier:** scales decay rate from 0.3× (solar min) to 3.0× (solar max)
 
-The defaults (Isp, wet mass, thrust) are **Assumed**. They are based on public documentation for each family, and the operators' real values may differ:
+The defaults are **Assumed**: they are the app's guesses, and I have no source to back them up. The page has its own numbers.
 
-| Satellite family | Wet mass | Propulsion | Isp | Thrust | Source |
-|---|---|---|---|---|---|
-| Satellogic ÑuSat | 40 kg | Cold gas (N₂) | 65 s | ~0.5 N | Satellogic public mission docs |
-| Planet Labs Dove | 5.8 kg | Cold gas (Dove+/Pelican) | 60 s | ~0.1 N | Planet Labs public specs |
-| Spire LEMUR-2 | 4.5 kg | Cold gas | 55 s | ~0.1 N | Spire Global public specs |
-| ISS | 420 000 kg | UDMH/N₂O₄ (Progress/Zvezda) | 310 s | ~400 N | NASA/Roscosmos ops data |
+| Satellite family | Wet mass | Engine | Isp | Thrust |
+|---|---|---|---|---|
+| Satellogic ÑuSat | 40 kg | Cold gas (N₂) | 65 s | ~0.5 N |
+| Planet Labs Dove | 5.8 kg | None in reality; the app pretends it has cold gas | 60 s | ~0.1 N |
+| Spire LEMUR-2 | 4.5 kg | Cold gas | 55 s | ~0.1 N |
+| ISS | 420 000 kg | UDMH/N₂O₄ (Progress/Zvezda) | 310 s | ~400 N |
+
+Doves have no engine. They are [spaced out by changing their drag on purpose](https://arxiv.org/abs/1509.03270), so the app's burns for them only show what holding one up would take.
 
 Target altitude defaults to the satellite's current altitude from the TLE. All parameters are adjustable via sliders.
 
 ### Custom numerical propagator (`src/propagator.py`)
 - State vector: `[x, y, z, vx, vy, vz]` (ECI, SI units), seeded from SGP4 at TLE epoch
 - Forces: two-body gravity · J2 oblateness (Vallado eq. 8-20) · atmospheric drag with rotating atmosphere
-- Atmosphere: piecewise exponential from Vallado, *Fundamentals of Astrodynamics and Applications*, 4th ed. (9 layers, base altitudes 200–700 km), **scaled by live F10.7 solar flux** fetched from NOAA SWPC; sensitivity β increases with altitude (0.006/SFU at 300 km → 0.017/SFU at 600 km)
+- Atmosphere: piecewise exponential from Vallado, *Fundamentals of Astrodynamics and Applications*, 4th ed. (9 layers, base altitudes 200–700 km), **scaled by live F10.7 solar flux** fetched from NOAA SWPC. The scaling is my own approximation, not Vallado's (Assumed): exp(β × (F10.7 − 150)), with β rising in steps from 0.006/SFU at 200–300 km to 0.020/SFU above 600 km
 - Integration: `scipy.integrate.solve_ivp` RK45, `rtol=1e-6`, `atol=1e-7`
 - A/m slider seeded from satellite geometry estimate (bus dimensions → mean projected area = SA/4); **B\*-implied Cd·A/m** shown alongside as a reference target
 
@@ -476,18 +480,18 @@ This is SGP4's forecast from one TLE, not a measurement. Tracking showed 0.115 k
 
 ### 4. Hohmann transfer ΔV
 
-A Hohmann transfer raises a circular orbit from radius r₁ to r₂ using two tangential (prograde) burns. From vis-viva, the velocities on the transfer ellipse at perigee and apogee are:
+A Hohmann transfer raises a circular orbit from radius r₁ to r₂ using two tangential (prograde) firings, which together are one burn in the sense used here. From vis-viva, the velocities on the transfer ellipse at perigee and apogee are:
 
 ```
 v_t1 = √( 2μ r₂ / (r₁ (r₁ + r₂)) )     ← speed at r₁ on the ellipse
 v_t2 = √( 2μ r₁ / (r₂ (r₁ + r₂)) )     ← speed at r₂ on the ellipse
 ```
 
-The two burns are:
+The two firings are:
 
 ```
-Δv₁ = v_t1 − √(μ/r₁)      ← burn at r₁: raise apogee to r₂
-Δv₂ = √(μ/r₂) − v_t2      ← burn at r₂: circularise
+Δv₁ = v_t1 − √(μ/r₁)      ← firing at r₁: raise apogee to r₂
+Δv₂ = √(μ/r₂) − v_t2      ← firing at r₂: circularise
 ΔV  = Δv₁ + Δv₂
 ```
 
@@ -510,7 +514,7 @@ v_t2 = √(2 × 398 600.4 × 6803 / (6808 × 13 611)) = 7.6503 km/s
 Δv₂  = √(398 600.4 / 6808) − 7.6503
       = 7.65172 − 7.65032 = 0.00141 km/s = 1.41 m/s
 
-ΔV ≈ 2.8 m/s  (split almost equally between the two burns)
+ΔV ≈ 2.8 m/s  (split almost equally between the two firings)
 ```
 
 This is the ΔV that Phase 2 computes exactly for every simulated burn.
@@ -620,7 +624,7 @@ v_rel = v_sat − ωₑ × r⃗            ← velocity relative to atmosphere
 a_drag = −½ Cd (A/m) ρ(r) |v_rel| v_rel
 ```
 
-ρ(r) comes from the Vallado piecewise exponential model (9 altitude layers with bases between 200–700 km).
+ρ(r) comes from the Vallado piecewise exponential model (9 altitude layers with bases between 200–700 km), scaled with F10.7 by my own approximation (see the app's method above).
 
 The integrator is seeded from SGP4 at the TLE epoch. From that point it propagates independently — any divergence from SGP4 reflects genuine differences between the two force models (mainly: SGP4's calibrated B* vs the assumed Cd·A/m).
 

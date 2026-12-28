@@ -157,10 +157,10 @@
       <ul>
         <li id="trust-along">I take each satellite's drag from up to 60 days of its latest tracking, and try it on the tracking before that. The drop came within 25% for <span id="trust-along-result"></span>.</li>
         <li id="trust-ahead">A harder test starts in the past, uses only the tracking known then, and runs forward with the Sun's real activity. <span id="trust-ahead-result"></span></li>
-        <li id="trust-scope">These tests cover only the satellites with enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity.</li>
+        <li id="trust-scope">These tests cover only satellites that are still flying and have enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity.</li>
         <li id="trust-lost" hidden>The results of these checks couldn't be loaded.</li>
       </ul>
-      <p>The forecast starts from NOAA's prediction for the Sun. In December 2026 that was above what had just been measured, which made the best guess roughly 3 to 19 days early.</p>
+      <p>The forecast starts from NOAA's prediction for the Sun. In December 2026 that was above what had just been measured, which made the best guess roughly 3 to 19 days early. Further ahead, my model adds to that: in the one-year test at that time, it typically made satellites fall 35% too far. So for a date a year or more away, the best guess tends to be early.</p>
     </details>
   </div>
 </section>
@@ -250,11 +250,12 @@
       <p class="caption" id="sim-labels"></p>
       <details><summary>How is this worked out?</summary>
         <ul>
-          <li>The model is a circular orbit slowed by the air. It uses a standard table of air density, scaled by the Sun's radio output each day.</li>
+          <li>The model is a circular orbit slowed by the air. The air density comes from Vallado's published table.</li>
+          <li><span class="tag">Assumed</span> How the density changes with the Sun's radio output is my own approximation, not a published one. It's a likely cause of the weak one-year result above, but I haven't proven that.</li>
           <li>Each satellite's drag comes from up to 60 days of its latest tracking. In a replay that starts earlier, everything before that is a test on dates the drag wasn't fitted to.</li>
           <li>With the real burns, the lift dates and heights come from tracking. Only the drops between them are the model's.</li>
           <li>Left alone it does worse. In December 2026 I replayed NUSAT-26's lifts without correcting the height, and it was 13 km too low after a year. A satellite that is a little too low meets thicker air, so the error grows. That's why operators keep checking the tracking.</li>
-          <li>The fit isn't always this good. On 27 December 2026 the replay of NUSAT-37 ended about 21 km too high, the worst of the 14 satellites with real burns.</li>
+          <li>The fit isn't always this good. On 27 December 2026 I looked at the replays of all 14 satellites with real burns. NUSAT-37 ended furthest out, about 21 km too high. The biggest miss before a lift was NUSAT-39's: 30 km too low after 105 days.</li>
           <li id="wider-test"></li>
           <li>Masses are from GCAT, and the Space Station's is from NASA. Where none is listed, I assume the usual one of its family. Area is worked out from the drag, with a drag coefficient of 2.2 assumed.</li>
           <li>The Sun's past activity is from CelesTrak. Its future is NOAA's forecast until about 2030, then CelesTrak's.</li>
