@@ -1,6 +1,6 @@
 // What the details card says about a satellite.  Only words and sums: details.js puts them on the page.
 import { EARTH_KM, MU_KM3_S2 } from './geometry.js';
-import { count, dayFromIso, farKm, longDate, monthName, msToDay, wholeKm } from './format.js';
+import { count, dayFromIso, farKm, longDate, longMonth, monthName, msToDay, wholeKm, yearOf } from './format.js';
 import { cut } from './heights.js';
 import { ISS, LOW, OWNER_FIXES, WEBB, WEBB_KM } from './satellites.js';
 import { MIN_DAYS } from './replay.js';
@@ -129,10 +129,11 @@ export function heightStory(history, { builtDay, reason }) {
   const days = piece.t.at(-1) - piece.t[0], lower = piece.h[0] - piece.h.at(-1), moved = Math.max(...piece.h) - Math.min(...piece.h);
   const whole = days > YEAR - 31;       // otherwise it was launched since, and the month says when
   const back = Math.abs(lower) / days * YEAR < CALM_KM;         // at this rate, no change in a year
-  const start = monthName(piece.t[0]), over = whole ? 'over the last 12 months' : `since ${start}`;
+  const thisYear = days => days.every(t => yearOf(t) === yearOf(builtDay));       // if not, the year is given too
+  const start = (thisYear([piece.t[0]]) ? monthName : longMonth)(piece.t[0]), over = whole ? 'over the last 12 months' : `since ${start}`;
   const perDay = lower / days * 1000, metres = perDay < 100 ? Math.round(perDay) : Math.round(perDay / 10) * 10;
   const pace = `about ${metres} m a day on average`, amount = roughly(Math.abs(lower));
-  const months = [...new Set(piece.lifts.map(monthName))].join(' and '), lifted = `Lifted ${lifts === 1 ? 'once' : 'twice'}, in ${months}.`;
+  const months = [...new Set(piece.lifts.map(thisYear(piece.lifts) ? monthName : longMonth))].join(' and '), lifted = `Lifted ${lifts === 1 ? 'once' : 'twice'}, in ${months}.`;
 
   let say;
   if (lifts > 2) {

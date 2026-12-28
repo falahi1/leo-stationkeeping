@@ -178,6 +178,15 @@ test('a drop that thin air does not explain', () => {
   assert.equal(story(history([[-4.2, 500], [359.9, 476]]), { reason: 'odd' }).say, "24 km lower over the last 12 months, but thin air alone doesn't explain it.");
 });
 
+test('a month in another year has its year', () => {
+  const sinking = [[-4.2, 425], [359.9, 417]];
+  assert.match(story(history(sinking, [-0.5])).say, /^Lifted once, in December 2025\. /);
+  assert.match(story(history(sinking, [-0.5, 355])).say, /^Lifted twice, in December 2025 and December 2026\. /);
+  const young = { builtDay: 380 };       // built on 16 January 2027
+  assert.match(story(history([[340, 500], [379.9, 499.94]]), young).say, /km since December 2026\.$/);
+  assert.match(story(history([[340, 500], [379.9, 503]], [372]), young).say, /^3 km higher than in December 2026, after a lift in January\./);
+});
+
 test('the chart covers 12 months up to the build, and marks the lifts', () => {
   const s = story(history([[-552, 430], [-10, 425], [359.9, 417]], [-300, 20, 60, 200]));
   assert.ok(Math.abs(s.from - (BUILT - 365)) < 1e-9 && s.to === BUILT);
