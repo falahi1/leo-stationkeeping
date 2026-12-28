@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: pip install -r requirements.txt pytest
+      - run: pip install -r requirements.txt pytest -c .github/constraints.txt
       - run: python -m pytest tests
         env:
           MPLBACKEND: Agg

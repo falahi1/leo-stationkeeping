@@ -1,0 +1,11 @@
+# Package versions for the workflows (pip install -c), so that a new release can't stop the page
+# from being published.  All allow Python 3.11 and 3.14.  requirements.txt stays open.
+matplotlib==3.10.7
+numpy==2.3.4
+plotly==5.24.1
+pytest==9.0.2
+requests==2.33.0
+scipy==1.17.1
+sgp4==2.27
+skyfield==1.55
+streamlit==1.64.0
