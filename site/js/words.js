@@ -54,10 +54,20 @@ export const ABOUT = {
   SDO: 'Photographs the Sun around the clock.',
   'SHIJIAN-21 (SJ-21)': 'In 2022 it towed a dead Chinese navigation satellite out of the way, to a higher orbit.',
   'SHIJIAN-25 (SJ-25)': 'Built to test refuelling other satellites. In 2025, companies that track satellites saw it meet Shijian-21, and think the two docked.',
+  'GALAXY 28 (G-28)': 'Built to carry television and data links for the Americas. In 2026 it was working from a new spot over the Atlantic.',
+  'HELLAS-SAT 3': 'Carries television and data links for Europe, the Middle East and southern Africa. It also helps connect passenger aircraft over Europe.',
+  'LUDI TANCE-4 01A': 'Uses radar to see the ground through cloud and at night.',
+  'GEO-KOMPSAT-2B': 'Watches the sea and air pollution around Korea.',
+  'NIMIQ 5': 'Built to send Dish Network television to homes in the United States. Telesat, a Canadian company, owns it.',
+  'EUTELSAT KA-SAT 9A': 'Carries internet for homes across Europe. It was launched for Eutelsat, and Viasat bought it in 2021.',
+  'APSTAR-6D': 'Carries data links across Asia and the Pacific. APT Mobile Satcom, a company in Shenzhen, runs it.',
+  'APSTAR-6E': 'Carries internet and data links for Southeast Asia.',
+  'GSAT-9': 'Also called the South Asia Satellite. India built it as a gift to its neighbours, for television, phone and data links.',
+  'ECHOSTAR 21': 'Built to connect phones and other mobile devices across Europe.',
   'AMC-14': 'Built to send television to the United States. Its rocket left it too low in 2008, and its owner gave it up as lost. It was later nudged up to this height.',
   'EXPRESS-AT1': 'Sent television to homes in Russia until it failed in March 2026.',
   'SXM-7': 'Built to send radio to cars in the United States and Canada. It failed soon after its launch and was never used.',
-  'LUCH-5X (OLYMP-K 2)': 'Moves close to one satellite after another. Outside analysts think it listens in on them, but Russia has said little about it.',
+  'LUCH-5X (OLYMP-K 2)': 'Has moved close to one satellite after another. Outside analysts think it listens in on them, but Russia has said little about it.',
 };
 
 // By series, the groups in satellites.csv.  Written from what operators, space agencies and armed forces
@@ -65,15 +75,15 @@ export const ABOUT = {
 export const ABOUT_SERIES = {
   'ÑuSat': 'One of a group of small satellites that photograph Earth, run by Satellogic.',
   Dove: 'One of a large group of shoebox-sized satellites that photograph Earth, run by Planet.',
-  LEMUR: 'One of a group of small satellites that collect weather, ship and aircraft data, run by Spire.',
+  LEMUR: "One of a group of small satellites built by Spire. Most collect weather, ship and aircraft data, and some carry other companies' equipment.",
 
   GPS: 'One of the satellites your phone listens to when it works out where you are. The US Space Force runs them, and anyone can use them for free.',
-  BeiDou: "Part of BeiDou, China's version of GPS. It works all over the world.",
+  BeiDou: "Part of BeiDou, China's version of GPS. The whole system works all over the world.",
   NavIC: "Part of NavIC, India's version of GPS. It covers India and about 1,500 km around it.",
   QZSS: 'Helps phones and cars in Japan work out where they are, alongside GPS.',
 
   Intelsat: 'Carries television and data links between countries. Another operator, SES, bought Intelsat in 2025.',
-  Galaxy: 'Carries television to cable companies across North America. It was launched for Intelsat, which SES bought in 2025.',
+  Galaxy: 'Built to carry television to cable companies across North America. The group belonged to Intelsat, which SES bought in 2025.',
   SES: 'Carries television and data links for SES, a company based in Luxembourg.',
   Astra: 'Sends television to homes across Europe. SES, a company based in Luxembourg, runs it.',
   Eutelsat: "Carries television and internet links. Eutelsat's satellites serve Europe, the Middle East, Africa, Asia and the Americas.",
@@ -113,7 +123,7 @@ export const ABOUT_SERIES = {
   GSSAP: 'Moves around near the busy ring where most television satellites are, keeping track of what else is there.',
   TJS: 'China says it tests communications technology. Outside analysts think most of the group listens to radio signals or watches for missile launches.',
 
-  TDRS: 'One of the satellites NASA uses to pass on data from Hubble and the space station.',
+  TDRS: 'Built to pass on data to NASA from spacecraft such as Hubble and the space station.',
   Tianlian: "Passes on data between the ground and Chinese spacecraft, such as China's space station.",
   Luch: 'Passes on data between the ground and Russian spacecraft, such as the Russian part of the space station.',
 
@@ -143,7 +153,7 @@ export const A_SATELLITE = {
   'Military communications': 'A military communications satellite',
   'Civil and commercial communications': 'A civil and commercial communications satellite',
   'Civil and military communications': 'A civil and military communications satellite',
-  'Relay for other spacecraft': 'A satellite that passes on data from other spacecraft', Weather: 'A weather satellite',
-  'Missile early warning': 'A satellite that watches for missile launches', 'Earth imaging': 'A satellite that photographs Earth',
+  'Relay for other spacecraft': 'A data relay satellite for other spacecraft', Weather: 'A weather satellite',
+  'Missile early warning test': 'A test satellite for spotting missile launches', 'Earth imaging': 'A satellite that photographs Earth',
   'Technology tests': 'A satellite for testing new technology',
 };

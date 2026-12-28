@@ -43,7 +43,7 @@ export function describe(sat, { distanceKm, moonKm, lon }) {
     title: sat.id === ISS ? 'International Space Station' : sat.name,
     kind: [card.purpose ?? sat.purpose, card.where ?? whereabouts(sat)].filter(Boolean).join(', '),
     say: card.say,
-    about: ABOUT[sat.name] ?? (sat.operator === 'D' ? ABOUT_MILITARY[series] : null) ?? ABOUT_SERIES[series] ?? plainly(sat),
+    about: ABOUT[sat.name] ?? (sat.operator === 'D' ? ABOUT_MILITARY[series] : null) ?? ABOUT_SERIES[series ?? sat.family] ?? plainly(sat),
     facts: [...facts, ...card.facts].filter(([, value]) => value),
     scale: card.scale ?? null,
   };
@@ -55,7 +55,7 @@ const ownerName = ({ owner }) => owner && (OWNERS[owner] ?? owner);
 function plainly(sat) {
   const what = A_SATELLITE[sat.purpose], owner = ownerName(sat);
   if (!what) return '';
-  return `${what}${owner ? `, registered to ${/^United /.test(owner) ? 'the ' : ''}${owner}` : ''}.`;
+  return `${what}${owner ? `, registered to ${/^(United|European) /.test(owner) ? 'the ' : ''}${owner}` : ''}.`;
 }
 
 function launch({ launched, site }) {
@@ -121,10 +121,13 @@ export function viewText(sat, moonShown) {
 }
 
 /** Where the facts come from: [label, words] for each kind. */
-export function sourceNotes({ id, launch_owner, maker, size }) {
+export function sourceNotes({ id, launch_owner, maker, model, size, mass_kg }) {
   const real = [id in OWNER_FIXES ? "Launch, from Space-Track. Country, from CelesTrak's catalogue." : 'Launch and country, from Space-Track.'];
-  if (launch_owner || maker) real.push(`Owner, maker, model, size and weight, from GCAT${id === WEBB ? ', NASA and ESA' : ''}.`);
-  else if (id === ISS && size) real.push('Size and weight, from NASA.');
+  const listed = [launch_owner && 'owner', maker && 'maker', model && 'model', size && 'size', mass_kg && 'weight'].filter(Boolean);
+  if (listed.length) {
+    const words = listed.length > 1 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed[0];
+    real.push(`${words[0].toUpperCase()}${words.slice(1)}, from ${id === ISS ? 'NASA' : id === WEBB ? 'GCAT, NASA and ESA' : 'GCAT'}.`);
+  }
   return [['Real', real.join(' ')], ['Calculated', 'The rest, from its published orbit.']];
 }
 

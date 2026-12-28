@@ -7,8 +7,8 @@ const MIXED = 'Well known';             // a group of all sorts, so nothing is u
 export const WEBB_KM = 1.5e6;           // about how far Webb is when its position isn't known
 
 // The catalogue lists the ISS under Russia, for its first module, and James Webb under ESA, which
-// launched it.  These are the owners CelesTrak's catalogue gives.
-export const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US' };
+// launched it.  Hellas-Sat 3 is under ESA too, but is Greek.  These are the owners CelesTrak's catalogue gives.
+export const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US', 42814: 'GREC' };
 
 /**
  * One entry per satellite, in the order given: its fields in satellites.json, and
@@ -23,7 +23,8 @@ export const OWNER_FIXES = { [ISS]: 'ISS', [WEBB]: 'US' };
  */
 export function prepare({ satellites, forecasts }) {
   const usual = new Map([...new Set(satellites.map(s => s.family))].filter(family => family !== MIXED).map(family => [family, usualTank(satellites.filter(s => s.family === family))]));
-  const inSeries = Map.groupBy(satellites, s => s.series);
+  const inSeries = new Map;
+  for (const { series } of satellites) inSeries.set(series, (inSeries.get(series) ?? 0) + 1);
   return satellites.map(s => {
     const [perDay, eccentricity, inclination] = ['MEAN_MOTION', 'ECCENTRICITY', 'INCLINATION'].map(k => number(s.orbit?.[k]));
     const known = perDay > 0 && eccentricity !== null;
@@ -41,7 +42,7 @@ export function prepare({ satellites, forecasts }) {
       launchYear: number(s.launched?.slice(0, 4)),
       periodMin: known ? 1440 / perDay : null,
       reachKm: known ? axisKm * (1 + eccentricity) : WEBB_KM,
-      seriesCount: s.series ? inSeries.get(s.series).length : null,
+      seriesCount: s.series ? inSeries.get(s.series) : null,
       usual: s.mass_kg ? null : usual.get(s.family) ?? null,
     };
   });

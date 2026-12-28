@@ -112,8 +112,9 @@ test('what the lines on the globe mean', () => {
 test('where the facts come from: two owners are not the ones in Space-Track', () => {
   assert.deepEqual(sourceNotes(nusat), [['Real', 'Launch and country, from Space-Track. Owner, maker, model, size and weight, from GCAT.'], ['Calculated', 'The rest, from its published orbit.']]);
   assert.equal(sourceNotes({ id: '1' })[0][1], 'Launch and country, from Space-Track.');
-  assert.equal(sourceNotes({ id: '25544', size: '109 m' })[0][1], "Launch, from Space-Track. Country, from CelesTrak's catalogue. Size and weight, from NASA.");
-  assert.match(sourceNotes({ id: '50463', maker: 'x' })[0][1], /^Launch, from Space-Track\. Country, .* from GCAT, NASA and ESA\.$/);
+  assert.equal(sourceNotes({ id: '48274', launch_owner: 'x', maker: 'x' })[0][1], 'Launch and country, from Space-Track. Owner and maker, from GCAT.');
+  assert.equal(sourceNotes({ id: '25544', size: '109 m', mass_kg: 420000 })[0][1], "Launch, from Space-Track. Country, from CelesTrak's catalogue. Size and weight, from NASA.");
+  assert.match(sourceNotes({ id: '50463', maker: 'x' })[0][1], /^Launch, from Space-Track\. Country, .* Maker, from GCAT, NASA and ESA\.$/);
 });
 
 test('the description: its own, its series, the military ones of a series, or its purpose and owner', () => {
@@ -126,6 +127,8 @@ test('the description: its own, its series, the military ones of a series, or it
   assert.equal(about({ series: 'Thor', purpose: 'Commercial communications', owner: 'NOR' }), 'A commercial communications satellite, registered to Norway.');
   assert.equal(about({ purpose: 'Weather', owner: 'UK' }), 'A weather satellite, registered to the United Kingdom.');
   assert.equal(about({ purpose: 'Weather', owner: null }), 'A weather satellite.');
+  assert.equal(about({ purpose: 'Weather', owner: 'ESA' }), 'A weather satellite, registered to the European Space Agency.');
+  assert.match(about({ name: 'GPS 1', family: 'GPS' }), /your phone/);          // data from before there were series
 });
 
 test('the facts say how many of a series there are, and when a weight is not exact', () => {
