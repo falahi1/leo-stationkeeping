@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitKeeper</title>
+<meta name="description" content="A model of how satellites lose height and what it takes to keep them up, checked against real tracking.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<main>
+<section class="hero" id="hero" aria-label="Satellites">
+
+<nav aria-label="Links">
+  <a href="#about">About</a>
+  <a href="https://github.com/falahi1/leo-stationkeeping">Code</a>
+</nav>
+
+<div class="panel">
+  <h1>OrbitKeeper</h1>
+  <p class="intro">A model of how satellites lose height and what it takes to keep them up, checked against real tracking.</p>
+  <noscript><p class="trouble">The globe and the search need JavaScript. It is turned off, or this browser doesn't have it.</p></noscript>
+  <p class="trouble slow" id="slow">Still loading the satellites. If nothing happens, please reload the page.</p>
+  <p class="trouble" id="trouble" role="status" hidden></p>
+
+  <div class="find" id="find">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
+    <input id="search" type="text" role="combobox" aria-expanded="false" aria-controls="options" aria-autocomplete="list" aria-label="Find a satellite" placeholder="Search satellites" autocomplete="off" spellcheck="false" disabled>
+    <div class="results" id="results" tabindex="-1" hidden>
+      <p id="results-note"></p>
+      <div id="options" role="listbox" aria-label="Satellites"></div>
+    </div>
+  </div>
+  <div class="suggestions" id="suggestions" role="group" aria-label="Well-known satellites"></div>
+
+  <div class="filters" id="filters" hidden>
+    <div class="orbits" id="orbits" role="group" aria-label="Orbits to show"></div>
+    <div class="shown">
+      <p id="shown" aria-live="polite"></p>
+      <button type="button" id="more-filters" aria-expanded="false" aria-controls="filter-panel">More filters</button>
+    </div>
+    <div class="filter-panel" id="filter-panel" role="group" aria-label="More filters" hidden>
+      <button type="button" id="clear-filters">Clear</button>
+      <fieldset><legend>What it's for</legend><div class="kinds" id="kinds"></div></fieldset>
+      <div class="choices">
+        <label for="operator">Run by</label>
+        <select id="operator">
+          <option value="">Anyone</option>
+          <option value="B">Companies</option>
+          <option value="C">Civil agencies</option>
+          <option value="D">Military</option>
+        </select>
+        <label for="owner">Registered to</label>
+        <select id="owner"><option value="">Anyone</option></select>
+        <label for="launched">Launched</label>
+        <select id="launched">
+          <option value="">Any time</option>
+          <option value="2020,2099">2020 or later</option>
+          <option value="2010,2019">2010 to 2019</option>
+          <option value="2000,2009">2000 to 2009</option>
+          <option value="1900,1999">Before 2000</option>
+        </select>
+      </div>
+      <div class="ticks">
+        <label><input type="checkbox" id="with-history">Has height history</label>
+        <label><input type="checkbox" id="with-lifts"><span>Lifted in the last 12 months <small>only known for those with a history</small></span></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="card" hidden>
+    <button type="button" class="close" id="close" title="Back to all satellites" aria-label="Back to all satellites"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    <h2 id="name" aria-live="polite"></h2>
+    <p class="kind" id="kind"></p>
+    <p class="say" id="say"></p>
+    <svg class="chart" id="chart" role="img"></svg>
+    <p class="caption" id="caption"></p>
+    <button type="button" class="play-history" id="play-history" hidden></button>
+    <details id="more"><summary>More details</summary>
+      <p id="about"></p>
+      <dl id="facts"></dl>
+      <p class="caption" id="facts-label"></p>
+    </details>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <canvas class="earth" id="earth" aria-hidden="true"></canvas>
+  <canvas class="sky" id="sky" tabindex="0" role="application" aria-label="Globe. Drag or use the arrow keys to turn it, and plus and minus to zoom."></canvas>
+  <div class="veil"></div>
+  <p class="no-globe" id="no-globe" role="status" hidden></p>
+  <div class="tip" id="tip" hidden></div>
+  <div class="replay-box" id="replay-box" aria-hidden="true"></div>
+  <div class="zoom">
+    <button type="button" id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+    <button type="button" id="zoom-out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+  </div>
+  <div class="views" role="group" aria-label="How to watch">
+    <button type="button" id="orbit-view" aria-pressed="true">Orbit view</button>
+    <button type="button" id="free-view" aria-pressed="false">Free view</button>
+  </div>
+  <div class="bar" id="bar">
+    <p class="hint" id="hint">Drag to turn. Click a dot to follow it.</p>
+    <button type="button" class="back" id="back" hidden></button>
+    <div class="info" id="info" hidden>
+      <p id="info-view"></p>
+      <p>Positions are worked out from real published orbits. Heights are to scale, and night is where it's really night.</p>
+      <p>There are <span id="satellite-count"></span> satellites here, not everything in orbit.</p>
+      <p>Orbit data: U.S. Space Command, via <a href="https://www.space-track.org">Space-Track.org</a>. Sun activity: NOAA, and CelesTrak for past values. Satellite purposes: data from GCAT (J. McDowell, <a href="https://planet4589.org/space/gcat/">planet4589.org/space/gcat</a>). Earth images: NASA. James Webb and Moon positions: NASA JPL.</p>
+      <p id="orbits-updated" hidden></p>
+    </div>
+    <div class="controls">
+      <button type="button" class="play" id="play" aria-label="Play"></button>
+      <input type="range" id="time" min="0" max="1439" step="0.1" value="0" aria-label="Time over the next 24 hours">
+      <select id="speed" aria-label="Playback speed"></select>
+      <button type="button" id="live">Live</button>
+      <button type="button" class="info-button" id="info-button" aria-label="About this globe" aria-expanded="false" aria-controls="info"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 9v5.5M10 5.6v.1"/></svg></button>
+    </div>
+    <div class="dates" id="dates">
+      <label>From <input type="date" id="date-from"></label>
+      <label>to <input type="date" id="date-to"></label>
+      <button type="button" id="latest">Latest</button>
+      <span></span>
+      <button type="button" id="last-30">30 days</button>
+      <button type="button" id="last-year">1 year</button>
+      <button type="button" id="all-dates">All</button>
+    </div>
+    <div class="under"><span id="clock"></span><span class="tag" id="tag">Simulated</span></div>
+  </div>
+</div>
+
+</section>
+
+<section class="part" id="life" aria-labelledby="life-title" hidden>
+  <div>
+    <h2 id="life-title">How long will it last?</h2>
+    <p class="answer" id="life-when"></p>
+    <p id="life-say"></p>
+    <p class="caption" id="life-label"></p>
+  </div>
+  <div>
+    <dl class="numbers" id="life-numbers"></dl>
+    <p class="note" id="life-why"></p>
+    <p class="note" id="life-sun"></p>
+    <details id="life-trust"><summary>How far can you trust this?</summary>
+      <p>When I built this in December 2026, I tried the method on 27 satellites, using only the tracking available at an earlier time. 14 had come down since then and 13 were still up.</p>
+      <ul>
+        <li>About a month ahead, it was right to within 20%.</li>
+        <li>Three months to a year ahead, the real time was anywhere from a third to twice the best guess.</li>
+      </ul>
+      <p>The range uses those errors, plus high and low forecasts for the Sun. NOAA gives both until about 2030. After that I use CelesTrak's long-range estimate, with 20% either way assumed. It leaves out solar storms and any future lifts.</p>
+      <p>The page also checks itself each time its data is updated:</p>
+      <ul>
+        <li id="trust-along">I take each satellite's drag from up to 60 days of its latest tracking, and try it on the tracking before that. The drop came within 25% for <span id="trust-along-result"></span>.</li>
+        <li id="trust-ahead">A harder test starts in the past, uses only the tracking known then, and runs forward with the Sun's real activity. <span id="trust-ahead-result"></span></li>
+        <li id="trust-scope">These tests cover only satellites that are still flying and have enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity.</li>
+        <li id="trust-lost" hidden>The results of these checks couldn't be loaded.</li>
+      </ul>
+      <p>The forecast starts from NOAA's prediction for the Sun. In December 2026 that was above what had just been measured, which made the best guess roughly 3 to 19 days early. Further ahead, my model adds to that: in the one-year test at that time, it typically made satellites fall 35% too far. So for a date a year or more away, the best guess tends to be early.</p>
+    </details>
+  </div>
+</section>
+
+<section class="part" id="upkeep" aria-labelledby="upkeep-title" hidden>
+  <div>
+    <h2 id="upkeep-title">What does it take to stay up?</h2>
+    <p class="answer" id="upkeep-when"></p>
+    <p id="upkeep-say"></p>
+    <p class="note" id="upkeep-source"></p>
+  </div>
+</section>
+
+<section class="part simulator" id="simulator" aria-labelledby="sim-title" hidden>
+  <div>
+    <h2 id="sim-title">Run it yourself</h2>
+    <p>Pick a satellite, replay its tracked past or fly it from today, and see how long the fuel lasts.</p>
+    <p class="note" id="sim-wait" role="status"></p>
+    <div id="sim-form" hidden>
+      <label class="field-name" for="sim-satellite">Satellite</label>
+      <select id="sim-satellite"></select>
+      <p class="note" id="sim-note"></p>
+      <p id="sim-start"></p>
+      <p class="note" id="sim-sun"></p>
+      <details id="sim-numbers"><summary>Change the numbers</summary>
+        <div class="number-fields" id="sim-fields"></div>
+        <button type="button" id="sim-reset" hidden>Put the real numbers back</button>
+      </details>
+      <fieldset><legend>Dates</legend>
+        <div class="choice">
+          <label><input type="radio" name="sim-when" id="sim-past"><span id="sim-past-label"></span></label>
+          <label><input type="radio" name="sim-when" id="sim-now"><span id="sim-now-label"></span></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Burns</legend>
+        <div class="choice">
+          <label><input type="radio" name="sim-burns" id="sim-real" aria-describedby="sim-why-mine"><span>The real ones</span></label>
+          <label><input type="radio" name="sim-burns" id="sim-mine"><span>My rules</span></label>
+        </div>
+        <p class="note" id="sim-why-mine"></p>
+        <div id="sim-rules">
+          <div class="slider"><label for="sim-lowest">Never below</label><output aria-live="off" id="sim-lowest-value" for="sim-lowest"></output><input type="range" id="sim-lowest" min="300" max="700" step="1"></div>
+          <div class="slider"><label for="sim-raise">Each lift</label><output aria-live="off" id="sim-raise-value" for="sim-raise"></output><input type="range" id="sim-raise" min="1" max="30" step="0.1"></div>
+        </div>
+      </fieldset>
+      <fieldset><legend>Transfer</legend>
+        <div class="choice">
+          <label><input type="radio" name="sim-transfer" id="sim-hohmann"><span>Hohmann</span></label>
+          <label><input type="radio" name="sim-transfer" id="sim-bielliptic"><span>Bi-elliptic</span></label>
+        </div>
+        <p class="note">For small lifts like these, bi-elliptic always costs more.</p>
+        <div class="slider" id="sim-detour"><label for="sim-beyond">Climbs past the target by</label><output aria-live="off" id="sim-beyond-value" for="sim-beyond"></output><input type="range" id="sim-beyond" min="5" max="200" step="5"></div>
+      </fieldset>
+      <button type="button" class="run" id="sim-run">Run again</button>
+      <p class="note" id="sim-status" role="status"></p>
+    </div>
+  </div>
+
+  <div class="result" id="sim-result" hidden>
+    <p class="answer" id="sim-headline" tabindex="-1"></p>
+    <p class="after-run" id="sim-say"></p>
+    <p class="legend" id="sim-legend"></p>
+    <p class="chart-name">Height, km</p>
+    <div class="sim-chart" id="sim-chart"></div>
+    <div class="fuel"><span>Fuel</span><div aria-hidden="true"><i id="sim-fuel-bar"></i></div><span id="sim-fuel"></span></div>
+    <div class="after-run">
+      <div class="buttons">
+        <button type="button" id="sim-more">Keep going into the future</button>
+        <button type="button" id="sim-lift" aria-expanded="false" aria-controls="lift">See one lift up close</button>
+      </div>
+      <div class="lift" id="lift" hidden>
+        <div id="lift-drawing"></div>
+        <div>
+          <p class="answer" id="lift-title" aria-live="polite"></p>
+          <ol id="lift-burns"></ol>
+          <p id="lift-compare"></p>
+          <div class="buttons">
+            <button type="button" id="lift-previous" aria-label="Previous lift">Previous</button>
+            <span id="lift-count"></span>
+            <button type="button" id="lift-next" aria-label="Next lift">Next</button>
+            <button type="button" id="lift-close">Close</button>
+          </div>
+          <p class="caption"><span class="tag">Calculated</span> Heights are stretched in the drawing.</p>
+        </div>
+      </div>
+      <table id="sim-table"></table>
+      <p class="caption" id="sim-labels"></p>
+      <details><summary>How is this worked out?</summary>
+        <ul>
+          <li>The model is a circular orbit slowed by the air. The air density comes from Vallado's published table.</li>
+          <li><span class="tag">Assumed</span> How the density changes with the Sun's radio output is my own approximation, not a published one. It's a likely cause of the weak one-year result (26 of 117 satellites within 25% in December 2026), but I haven't proven that.</li>
+          <li>Each satellite's drag comes from up to 60 days of its latest tracking. In a replay that starts earlier, everything before that is a test on dates the drag wasn't fitted to.</li>
+          <li>With the real burns, the lift dates and heights come from tracking. Only the drops between them are the model's.</li>
+          <li>Left alone it does worse. In December 2026 I replayed NUSAT-26's lifts without correcting the height, and it was 13 km too low after a year. A satellite that is a little too low meets thicker air, so the error grows. That's why operators keep checking the tracking.</li>
+          <li>The fit isn't always this good. On 27 December 2026 I looked at the replays of all 14 satellites with real burns. NUSAT-37 ended furthest out, about 21 km too high. The biggest miss before a lift was NUSAT-39's: 30 km too low after 105 days.</li>
+          <li id="wider-test"></li>
+          <li>Masses are from GCAT, and the Space Station's is from NASA. Where none is listed, I assume the usual one of its family. Area is worked out from the drag, with a drag coefficient of 2.2 assumed.</li>
+          <li>The Sun's past activity is from CelesTrak. Its future is NOAA's forecast until about 2030, then CelesTrak's.</li>
+          <li>Fuel comes from the rocket equation. It leaves out steering, dodging debris and fuel used before the run starts, so the real fuel would run out sooner.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="part" id="about" tabindex="-1" aria-labelledby="about-title">
+  <div>
+    <h2 id="about-title">About this project</h2>
+    <p>Built by <a href="https://github.com/falahi1">Fazley Alahi</a>.</p>
+    <p>A model of low orbits, checked against what real satellites did.</p>
+    <p class="note" id="about-updated" hidden></p>
+  </div>
+  <dl class="points">
+    <div><dt>Worked out by hand</dt><dd>The push a lift needs, and the drag force on a satellite.</dd></div>
+    <div><dt>Done with help</dt><dd>I used Claude Code to write the code and design the page.</dd></div>
+    <div><dt>What went wrong</dt><dd>My first table of air density was wrong, so the drag was too. I replaced it with Vallado's published one and added tests. I compared one date, using the Sun's real activity that week. The new table gave a drop of 0.107 km a day <span class="tag">Calculated</span>, and tracking showed 0.115 <span class="tag real">Real</span>.</dd></div>
+    <div><dt>What it leaves out</dt><dd>Steering, dodging debris, solar storms, and any fuel used before the runs start.</dd></div>
+  </dl>
+</section>
+</main>
+</body>
+</html>

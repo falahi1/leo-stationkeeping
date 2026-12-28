@@ -1,118 +1,275 @@
-# LEO Orbit Propagation and Stationkeeping
+# OrbitKeeper
 
-**Author:** [falahi1](https://github.com/falahi1)
-**Date:** September 2026  
+A model of how satellites lose height and what it takes to keep them up, checked against real tracking.
 
-> Live interactive demo → **[leo-stationkeeping.streamlit.app](https://leo-stationkeeping.streamlit.app)**
+**Open the page: https://falahi1.github.io/leo-stationkeeping/**
+
+![The page with NUSAT-26 picked: a globe with its path, and a chart of its height falling from 460 to 418 km in a year](docs/orbitkeeper.jpg)
+
+*The page on 28 December 2026, with the imaging satellite NUSAT-26 picked.*
+
+Built by [Fazley Alahi](https://github.com/falahi1) as an engineering portfolio project.
 
 ---
 
-## What this does
+## What it does
 
-| Phase | Description |
+Low satellites fly through very thin air. It slows them, so they sink, and the lower they get the faster they sink. To stay up, they have to be lifted.
+
+- **Globe:** 836 satellites on 27 December 2026, placed from their published orbits. 253 of them were in low orbit, and those have a height history.
+- **How long will it last?** A range of dates for a low satellite to come down if nothing lifts it.
+- **Run it yourself:** replay a satellite's past beside its tracking, or fly it from today until the fuel is gone.
+
+Not every low satellite gets a forecast. On that day, 231 of the 253 had one. For the rest, the page says why not.
+
+Every number on the page has one of four labels, used here too:
+
+| Label | Meaning |
 |---|---|
-| **1a** | Fetch a live TLE from Space-Track, propagate with SGP4, plot 7-day altitude decay (perigee/apogee oscillation + orbit-averaged trend) |
-| **1b** | Plot the 24-hour ground track on a world map; interactive 3D globe with time slider |
-| **2** | Deadband stationkeeping simulation — detect altitude violations, fire Hohmann raises, compute ΔV/year and propellant budget |
-| **Propagator** | Custom RK45 integrator (two-body + J2 + exponential-atmosphere drag) compared against SGP4 side-by-side |
-
-The Streamlit app supports four satellite families live: **Satellogic ÑuSat**, **Planet Labs Dove**, **Spire LEMUR**, and the **ISS** — select any individual satellite from the fetched TLE catalogue and run all analyses on it.
-
-> **The stationkeeping is simulated.** NUSAT-26's 2026 tracking history shows no orbit raise. Phase 2 answers what holding its altitude *would* cost.
+| **Real** | From tracking |
+| **Calculated** | Worked out from real numbers with standard equations |
+| **Assumed** | Chosen by me, because the real value isn't known |
+| **Simulated** | What the model gives |
 
 ---
 
-## Measured decay — NUSAT-26, 2026
+## How many lifts a year?
+
+**About 4 a year would have held NUSAT-26 up in 2026.** Each lift is 10 km. Together they need a push (delta-V) of about 23 m/s a year.
+
+| | Value | Label |
+|---|---|---|
+| Fall, 1 January to 24 December 2026 | 40.8 km, from 459.5 to 418.7 km | Real |
+| Average rate | 0.114 km a day, or 41.7 km a year | Calculated |
+| Size of each lift | 10 km | Assumed |
+| Lifts a year | 41.7 / 10 = 4.2 | Calculated |
+| Push a year | 4.2 × 5.6 m/s = 23 m/s | Calculated |
+
+- **Why 10 km?** It is a round number, chosen by me (Assumed). The satellite's real lifts, ten between July 2024 and June 2025, were 3 to 12 km, with a median of 6.7 km (Real). At that size it would need about 6 a year (Calculated), for the same push a year.
+- **The height matters.** I also ran the page's model through 2026 with the Sun's measured activity, starting at the top of a 10 km band (Simulated). It makes 4 lifts between 432 and 442 km, 5 between 415 and 425 km, and 3 between 450 and 460 km.
+- **No such lifts happened.** Tracking shows none in 2026.
+
+Further down, the older results give about 10 burns a year. They use a faster rate and smaller lifts: see [why the two differ](#why-10-burns-a-year-here-and-4-at-the-top).
+
+---
+
+## How it was checked
+
+These results compare the model (Simulated) with tracking (Real), on 27 December 2026. The page repeats the four tests below each time its data is updated, so its numbers move on.
+
+| Test | Satellites tested | Drop within 25% of the tracking |
+|---|---|---|
+| Drag from the latest tracking (up to 60 days), tried on the tracking before that | 199 | 161 |
+| Start 90 days in the past and run forward | 202 | 181 |
+| Start 180 days in the past | 191 | 158 |
+| Start a year in the past | 117 | **26** |
+
+**The one-year result is weak.** Typically, the model made them fall 35% too far, so dates that far ahead tend to be early. A likely cause, not proven, is how my model scales the air density with the Sun. The table of air density is Vallado's, but the scaling is my own approximation (Assumed).
+
+The last three tests use only the tracking known at the start, but the Sun's real activity afterwards. So they test the model, not the Sun forecast.
+
+Planet's Doves are harder to model, because they change their drag on purpose. In the first test, 72 of 97 came within 25%.
+
+**Forecast dates.** I tried the method on 27 satellites, using only earlier tracking. 14 had come down since then and 13 were still up. About a month ahead it was right to within 20%. Three months to a year ahead, the real time was anywhere from a third to twice the best guess. The page's date ranges are that wide for this reason.
+
+**Replays of real lifts**
+- NUSAT-26: typically 1.3 km out just before a lift, and 4.2 km at worst. The model restarts from the tracked height after each lift. In the 18 months since the last one it has run on its own, and says 420 km where tracking says 418.
+- Of the 14 I can replay, NUSAT-37 ended furthest out, about 21 km too high. The biggest miss before a lift was NUSAT-39's: 30 km too low after 105 days.
+- Without those restarts, NUSAT-26 was 13 km too low after a year.
+
+**What wasn't checked**
+- Satellites without enough tracking, and everything in a higher orbit. The four tests also leave out satellites that have come down.
+- Any other kind of Sun. All the tests cover the same stretch of its activity, from June 2024 on.
+
+**What the model leaves out:** steering, dodging debris, solar storms, and fuel used before a run starts. Fuel and engine are mostly assumed. For NUSAT-26 I assume a full 3 kg tank in June 2024 and a hydrazine engine with a specific impulse of 220 s.
+
+---
+
+## How it runs
+
+There is no server. GitHub Actions does this every six hours, and on every change to `main`:
+
+1. **Collect** the latest orbits from Space-Track, and add them to the stored histories on the `data` branch.
+2. **Build** small data files with Python: heights, lifts, drag, forecasts and checks.
+3. **Publish** the page to GitHub Pages, if that worked and all tests pass. Otherwise the last good page stays up.
+
+A satellite leaves the page when it comes down. If Space-Track gives the date, I use that. Otherwise I go by its last orbit: if even my slowest forecast has it down by the time the other low satellites were last tracked, it is left out. So is any satellite with no new orbit for 14 days.
+
+The globe and the simulator run in the visitor's browser, which never contacts Space-Track. The Python and JavaScript models are tested against each other.
+
+### Run it on your computer
+
+You need Git, Python 3.11 or later, and Node 24 for the page's own tests. These are Bash commands. In PowerShell, set `$env:PYTHONPATH = "src"` first and leave out `PYTHONPATH=src`.
+
+```bash
+git clone https://github.com/falahi1/leo-stationkeeping.git
+cd leo-stationkeeping
+pip install -r requirements.txt pytest
+
+# Tests
+python -m pytest tests
+node --test "site/tests/*.test.mjs"
+
+# Build the page's data from the collected tracking.  No login needed.
+# It downloads Sun activity (CelesTrak, NOAA) and the James Webb and Moon positions (JPL).
+git worktree add ../orbitkeeper-data origin/data
+PYTHONPATH=src python -m orbitkeeper.build --data ../orbitkeeper-data --out site/data
+
+# Open http://localhost:8000
+python -m http.server 8000 --directory site
+```
+
+Collecting new orbits needs a free Space-Track account, with the login in `SPACETRACK_USER` and `SPACETRACK_PASS`:
+
+```bash
+PYTHONPATH=src python -m orbitkeeper.collect --data ../orbitkeeper-data
+```
+
+---
+
+## By hand, and with AI
+
+- **Worked out by hand:** the push a lift needs, and the drag force on a satellite.
+- **Done with AI:** I used Claude Code to write the code and design the page.
+- **What went wrong:** my first table of air density was wrong, so the drag was too. I replaced it with Vallado's published one and added tests.
+
+---
+
+## Credits
+
+- Orbit data: U.S. Space Command, via [Space-Track.org](https://www.space-track.org).
+- Sun activity: [CelesTrak](https://celestrak.org) for past values and the long-range estimate, [NOAA SWPC](https://www.swpc.noaa.gov) for the forecast to about 2030. The saved 2026 history of NUSAT-26 in `data/` is also from CelesTrak.
+- James Webb and Moon positions: [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/).
+- Satellite masses and purposes: [GCAT](https://planet4589.org/space/gcat/) by Jonathan McDowell, CC BY 4.0. The Space Station's mass is from NASA.
+- Earth images: NASA Earth Observatory.
+- Orbit sums in the browser: [satellite.js](https://github.com/shashwatak/satellite-js), MIT.
+- Typeface: Hanken Grotesk, SIL Open Font License 1.1.
+
+None of them endorses this project.
+
+---
+
+## The earlier version
+
+Before the page I built a Streamlit app: **[leo-stationkeeping.streamlit.app](https://leo-stationkeeping.streamlit.app)**. It may be asleep, or ask for a password. The rest of this README covers its method and results.
+
+| Part | What it does |
+|---|---|
+| **Height** | Takes a live orbit (TLE) from Space-Track, runs it forward 7 days with SGP4 and plots the drop |
+| **Ground track** | 24 hours on a world map, and a 3D globe with a time slider |
+| **Stationkeeping** | Lets the satellite sink at a constant rate, raises it when it leaves a set band, and adds up the push and fuel |
+| **Own propagator** | A numerical integrator (two-body, J2 and drag) compared with SGP4 |
+
+It covers four families: Satellogic ÑuSat, Planet Labs Dove, Spire LEMUR and the ISS.
+
+It differs from the page in three ways:
+- **Rate:** the app holds one constant rate. The page's model changes the drag with the height and the Sun's daily activity.
+- **Height:** unless a section says otherwise, it is distance from the Earth's centre minus 6371 km. The page subtracts 6378.137 km, so its heights are 7.1 km lower.
+- **Words:** a "burn" below is one whole raise, which takes two firings of the engine. The page calls it a lift.
+
+> **The app's stationkeeping is simulated.** NUSAT-26's tracking shows no orbit raise in 2026. The app answers what holding its altitude *would* cost.
+
+---
+
+### Measured decay — NUSAT-26, 2026
 
 ![Measured altitude, decay rate and F10.7 solar flux for NUSAT-26, September to December 2026](docs/decay_history.png)
 
-*Altitude from every published TLE (top), decay rate from 7-day fits (middle) and F10.7 solar flux (bottom). Data: CelesTrak. Altitude in this figure is a − 6378.137 km, which is 7.1 km lower than the |**r**| − 6371 km used elsewhere in this README.*
+*Altitude from every published TLE (top), decay rate from 7-day fits (middle) and F10.7 solar flux (bottom). Data: CelesTrak. Altitude in this figure is a − 6378.137 km, as on the page.*
 
-| Quantity (measured) | Value |
+| Quantity (Real, or Calculated from tracking) | Value |
 |---|---|
 | Altitude, 1 Jan → 24 Dec 2026 | 466.6 → 425.8 km (a − 6371 km) |
 | Mean decay rate, 1 Jan → 24 Dec | 0.114 km/day |
 | 7-day decay rate, Sep–Dec | 0.06–0.19 km/day |
 | Weekly decay rate vs F10.7, Sep–Dec | r = 0.73 (n = 16 weeks) |
-| Time to fall 5 km from 26 Sep | 42.6 days (35.0 predicted from the 0.143 km/day TLE rate) |
+| Time to fall 5 km from 26 Sep | 42.6 days (35.0 predicted from the 0.143 km/day of one TLE) |
 | Time to fall 10 km, all complete drops in 2026 | 73–102 days (median 91) |
 
-A decay rate taken from one TLE is a snapshot: the real rate changed by a factor of three within four months. The simulator therefore reports the measured range of burn intervals beside its constant-rate value. That range is available for NUSAT-26 only, the one satellite with saved history.
+A decay rate taken from one TLE is a snapshot: the real rate changed by a factor of three within four months. The app therefore reports the measured range of burn intervals beside its constant-rate value. That range is available for NUSAT-26 only, the one satellite with saved history.
 
 ---
 
-## Results — NUSAT-26 (M Somerville), epoch 2026-09-26
+### The app's results — NUSAT-26 (M Somerville), epoch 2026-09-26
 
-These results come from the single saved TLE and its 0.143 km/day SGP4 rate, so they are reproducible but specific to that date.
+These come from one saved TLE and the 0.143 km/day that SGP4 gives for it, so they are reproducible but specific to that date. The rate is the drop between the first and last orbit, divided by 7 days. A straight-line fit gives 0.145.
 
-### Orbit characterisation (Phase 1)
+#### Orbit (Calculated)
 
 | Quantity | Value |
 |---|---|
 | Altitude (mean) | 437 km, sun-synchronous (i = 97.22°) |
 | Orbital period | 93.2 min  (15.46 rev/day) |
 | **Orbital speed** | **7.652 km/s  (27 547 km/h)** |
-| Perigee altitude | 434 km |
-| Apogee altitude | 440 km |
+| Perigee altitude, from the mean elements | 434 km |
+| Apogee altitude, from the mean elements | 440 km |
 | Eccentricity | 0.000 44  (near-circular) |
-| Altitude decay rate (SGP4, 7-day fit) | **0.143 km/day** |
+| Altitude decay rate (SGP4, over 7 days) | **0.143 km/day** |
 | Annual altitude loss (if that rate held) | 52.2 km/yr |
 
-### Stationkeeping budget (Phase 2, ±5 km deadband, Isp = 65 s, 40 kg — cold gas N₂)
+#### Stationkeeping budget (Simulated)
+
+Assumed: a burn raises the satellite 5 km, from the bottom of a ±5 km band to its middle. The rate stays at 0.143 km/day. The satellite weighs 40 kg and has a cold gas engine with Isp = 65 s. The page uses other numbers: 41.5 kg (GCAT) and an assumed hydrazine engine with Isp = 220 s. I don't know the real engine, and it matters: NUSAT-26's ten real lifts add up to 36.4 m/s, which takes 2.3 kg of fuel at 65 s but 0.69 kg at 220 s (Calculated, from 41.5 kg).
 
 | Quantity | Value |
 |---|---|
 | ΔV per burn (5 km raise) | ~2.8 m/s |
-| Burn frequency | ~10 burns/year |
+| Burn frequency, at 0.143 km/day and 5 km a burn | ~10 burns/year |
 | Propellant per burn | ~0.175 kg |
 | **ΔV/year (steady-state)** | **~29 m/s/yr** |
 | Propellant/year | ~1.75 kg/yr  (4.4% of wet mass) |
 | Mission life (10% prop budget) | ~2–3 years |
 
-### Propagator comparison
+#### Why 10 burns a year here, and 4 at the top?
+
+Burns a year = the yearly drop / the size of each raise. Both are different:
+
+| | Rate | Raise | Burns a year |
+|---|---|---|---|
+| Top of this README: average of tracking, 1 Jan to 24 Dec 2026 | 0.114 km/day | 10 km | 4.2 |
+| The same tracking, timing each 10 km drop (73 to 102 days, median 91) | varies | 10 km | 3.6 to 5.0, median 4.0 |
+| This section: SGP4 from one TLE, 26 Sep 2026 | 0.143 km/day | 5 km | 10.4 |
+
+Half the raise doubles the number of burns. The faster rate adds another 25%. The push a year depends only on the rate: 23 m/s at 0.114 km/day, and 29 m/s at 0.143.
+
+I use the first one as my answer, because it comes from a year of tracking and not from one day's orbit.
+
+#### Propagator comparison
 
 | Propagator | Decay rate | Force model |
 |---|---|---|
-| SGP4 (operational) | 0.143 km/day | Calibrated B* from tracking data |
+| SGP4 (operational) | 0.145 km/day | Calibrated B* from tracking data |
 | Custom RK45 | 0.198 km/day | Two-body + J2 + exponential-atmosphere drag (Cd = 2.2, A/m = 0.010 m²/kg, F10.7 = 150) |
 
-The RK45 rate is 38% higher than SGP4's. SGP4's B* is fitted to actual observed tracking, while the RK45 uses an assumed area-to-mass ratio and a mean-solar-activity atmosphere. An A/m of about 0.007 m²/kg would match the SGP4 rate at the same Cd and F10.7.
+Both rates are 7-day straight-line fits. The RK45 rate is 36% higher than SGP4's. SGP4's B* is fitted to actual observed tracking, while the RK45 uses an assumed area-to-mass ratio and a mean-solar-activity atmosphere. An A/m of about 0.007 m²/kg would match the SGP4 rate at the same Cd and F10.7.
 
 Much of the gap is the F10.7 = 150 assumption. The observed 7-day mean around 26 September was 103, and with that value the RK45 gives 0.107 km/day, against 0.115 km/day measured from tracking. This is a check at one date, not a validation of the model.
 
 ---
 
-## Run locally
+### Run the app and its scripts
+
+After the clone and install above:
 
 ```bash
-git clone https://github.com/falahi1/leo-stationkeeping.git
-cd leo-stationkeeping
-pip install -r requirements.txt
-
 # The app needs a secrets file to start; an empty one is enough.
 # Add SPACETRACK_USER and SPACETRACK_PASS to it to use Space-Track.
 python -c "open('.streamlit/secrets.toml', 'a').close()"
-
-# Interactive Streamlit app (recommended)
 streamlit run src/app.py
 
-# Or run individual phase scripts
+# Or run single scripts
 python src/phase1_altitude_plot.py    # SGP4 altitude decay plot
 python src/phase1_groundtrack.py      # 24-hour ground track
 python src/phase2_stationkeeping.py   # Stationkeeping simulation
 python scripts/decay_history.py       # Measured decay vs solar activity
-
-# Checks
-pip install pytest
-python -m pytest tests
 ```
 
-Figures are saved to `figures/` (versioned: `phase1_altitude_v1.png`, `v2.png`, …).  
+Figures are saved to `figures/` (versioned: `phase1_altitude_v1.png`, `v2.png`, …).
 On first run, `skyfield` will download two small data files (~1 MB); these are cached locally.
 
 ---
 
-## Method
+## The app's method
 
 ### Phase 1 — SGP4 propagation
 - **TLE source:** Space-Track.org GP catalogue (requires free account; credentials passed via `st.secrets`); `data/nusat26_tle.txt` contains a saved TLE for offline reproducibility
@@ -130,21 +287,23 @@ On first run, `skyfield` will download two small data files (~1 MB); these are c
 - Steady-state ΔV/year: `ṙ × 365.25 × v_circ / (2a)` — independent of window size
 - **Solar activity multiplier:** scales decay rate from 0.3× (solar min) to 3.0× (solar max)
 
-Simulation defaults (Isp, wet mass, thrust) are drawn from public mission documentation for each satellite family:
+The defaults are **Assumed**: they are the app's guesses, and I have no source to back them up. The page has its own numbers.
 
-| Satellite family | Wet mass | Propulsion | Isp | Thrust | Source |
-|---|---|---|---|---|---|
-| Satellogic ÑuSat | 40 kg | Cold gas (N₂) | 65 s | ~0.5 N | Satellogic public mission docs |
-| Planet Labs Dove | 5.8 kg | Cold gas (Dove+/Pelican) | 60 s | ~0.1 N | Planet Labs public specs |
-| Spire LEMUR-2 | 4.5 kg | Cold gas | 55 s | ~0.1 N | Spire Global public specs |
-| ISS | 420 000 kg | UDMH/N₂O₄ (Progress/Zvezda) | 310 s | ~400 N | NASA/Roscosmos ops data |
+| Satellite family | Wet mass | Engine | Isp | Thrust |
+|---|---|---|---|---|
+| Satellogic ÑuSat | 40 kg | Cold gas (N₂) | 65 s | ~0.5 N |
+| Planet Labs Dove | 5.8 kg | None in reality; the app pretends it has cold gas | 60 s | ~0.1 N |
+| Spire LEMUR-2 | 4.5 kg | Cold gas | 55 s | ~0.1 N |
+| ISS | 420 000 kg | UDMH/N₂O₄ (Progress/Zvezda) | 310 s | ~400 N |
+
+Doves have no engine. They are [spaced out by changing their drag on purpose](https://arxiv.org/abs/1509.03270), so the app's burns for them only show what holding one up would take.
 
 Target altitude defaults to the satellite's current altitude from the TLE. All parameters are adjustable via sliders.
 
 ### Custom numerical propagator (`src/propagator.py`)
 - State vector: `[x, y, z, vx, vy, vz]` (ECI, SI units), seeded from SGP4 at TLE epoch
 - Forces: two-body gravity · J2 oblateness (Vallado eq. 8-20) · atmospheric drag with rotating atmosphere
-- Atmosphere: piecewise exponential from Vallado, *Fundamentals of Astrodynamics and Applications*, 4th ed. (9 layers, base altitudes 200–700 km), **scaled by live F10.7 solar flux** fetched from NOAA SWPC; sensitivity β increases with altitude (0.006/SFU at 300 km → 0.017/SFU at 600 km)
+- Atmosphere: piecewise exponential from Vallado, *Fundamentals of Astrodynamics and Applications*, 4th ed. (9 layers, base altitudes 200–700 km), **scaled by live F10.7 solar flux** fetched from NOAA SWPC. The scaling is my own approximation, not Vallado's (Assumed): exp(β × (F10.7 − 150)), with β rising in steps from 0.006/SFU at 200–300 km to 0.020/SFU above 600 km
 - Integration: `scipy.integrate.solve_ivp` RK45, `rtol=1e-6`, `atol=1e-7`
 - A/m slider seeded from satellite geometry estimate (bus dimensions → mean projected area = SA/4); **B\*-implied Cd·A/m** shown alongside as a reference target
 
@@ -152,7 +311,7 @@ Target altitude defaults to the satellite's current altitude from the TLE. All p
 
 ## Physics and derivations
 
-Everything in this project connects through one chain:
+The app connects through one chain:
 
 **TLE → SGP4 → altitude decay rate → Hohmann ΔV → propellant budget**
 
@@ -180,7 +339,7 @@ The orbital period follows from the circumference:
 T = 2π r / v = 2π × 6808 / 7.652 = 5592 s ≈ 93.2 min
 ```
 
-This matches NUSAT-26's TLE mean motion of 15.46 rev/day exactly — confirming the TLE is self-consistent.
+This agrees with NUSAT-26's TLE mean motion of 15.46 rev/day, as it should: the 437 km comes from that number (section 2).
 
 ---
 
@@ -271,7 +430,7 @@ perigee = a(1 − e) − Rₑ = 6808 × 0.9995562 − 6371 = 434.0 km
 apogee  = a(1 + e) − Rₑ = 6808 × 1.0004438 − 6371 = 440.0 km
 ```
 
-The orbit oscillates between 434 and 440 km — exactly the ±3 km oscillation visible in the left panel of the altitude decay plot.
+These come from the mean elements. The left panel of the app's altitude plot swings wider, from 431 to 443 km in the first orbit, because SGP4 adds back the effects of Earth's uneven shape within each orbit.
 
 **The B* drag term:**
 
@@ -300,7 +459,7 @@ a_drag = ½ × Cd × (A/m) × ρ(h) × v²
 
 Atmospheric density ρ(h) falls off exponentially with altitude. At 437 km, ρ ≈ 2 × 10⁻¹² kg/m³ (Vallado exponential model). As drag removes energy, the semi-major axis shrinks at a rate proportional to ρ and B*.
 
-Rather than solving this analytically (which requires knowing ρ precisely), **Phase 1 measures the decay rate empirically** from SGP4:
+Rather than solving this analytically (which requires knowing ρ precisely), **Phase 1 takes the decay rate from SGP4**:
 
 1. Propagate 7 days at 60 s steps → 10 080 ECI position vectors
 2. Convert each to altitude: h = |**r**| − 6371 km
@@ -310,27 +469,29 @@ Rather than solving this analytically (which requires knowing ρ precisely), **P
 For NUSAT-26 this gives:
 
 ```
-ḣ = −0.143 km/day  (the slope of the linear fit)
+ḣ = −0.145 km/day  (the slope of the linear fit)
 ```
 
-This measured ḣ is the input to everything else in Phase 2.
+The worked examples below use 0.143, the drop between the first and last orbit divided by 7 days. The two differ by 1%.
+
+This is SGP4's forecast from one TLE, not a measurement. Tracking showed 0.115 km/day around that date.
 
 ---
 
 ### 4. Hohmann transfer ΔV
 
-A Hohmann transfer raises a circular orbit from radius r₁ to r₂ using two tangential (prograde) burns. From vis-viva, the velocities on the transfer ellipse at perigee and apogee are:
+A Hohmann transfer raises a circular orbit from radius r₁ to r₂ using two tangential (prograde) firings, which together are one burn in the sense used here. From vis-viva, the velocities on the transfer ellipse at perigee and apogee are:
 
 ```
 v_t1 = √( 2μ r₂ / (r₁ (r₁ + r₂)) )     ← speed at r₁ on the ellipse
 v_t2 = √( 2μ r₁ / (r₂ (r₁ + r₂)) )     ← speed at r₂ on the ellipse
 ```
 
-The two burns are:
+The two firings are:
 
 ```
-Δv₁ = v_t1 − √(μ/r₁)      ← burn at r₁: raise apogee to r₂
-Δv₂ = √(μ/r₂) − v_t2      ← burn at r₂: circularise
+Δv₁ = v_t1 − √(μ/r₁)      ← firing at r₁: raise apogee to r₂
+Δv₂ = √(μ/r₂) − v_t2      ← firing at r₂: circularise
 ΔV  = Δv₁ + Δv₂
 ```
 
@@ -353,7 +514,7 @@ v_t2 = √(2 × 398 600.4 × 6803 / (6808 × 13 611)) = 7.6503 km/s
 Δv₂  = √(398 600.4 / 6808) − 7.6503
       = 7.65172 − 7.65032 = 0.00141 km/s = 1.41 m/s
 
-ΔV ≈ 2.8 m/s  (split almost equally between the two burns)
+ΔV ≈ 2.8 m/s  (split almost equally between the two firings)
 ```
 
 This is the ΔV that Phase 2 computes exactly for every simulated burn.
@@ -362,7 +523,7 @@ This is the ΔV that Phase 2 computes exactly for every simulated burn.
 
 ### 5. Steady-state annual ΔV budget
 
-The satellite decays continuously at ḣ = 0.143 km/day. Over one year it loses:
+If the satellite kept sinking at ḣ = 0.143 km/day, over one year it would lose:
 
 ```
 Δh_annual = 0.143 × 365.25 = 52.2 km
@@ -383,6 +544,8 @@ Therefore:
 ```
 
 At a constant decay rate, this result is **independent of deadband width**: wider deadbands mean fewer, larger burns; narrower deadbands mean more, smaller burns; the total ΔV/year is identical either way, because the satellite always recovers the same total altitude loss.
+
+With the 0.114 km/day averaged from 2026 tracking, the same sum gives 23 m/s/yr, the figure at the top of this README.
 
 ---
 
@@ -411,7 +574,7 @@ Isp × g₀ = 65 × 9.807 = 637.5 m/s
    ≈ 0.175 kg per burn
 ```
 
-With ~10 burns/year (at ±5 km deadband, raise-to-target strategy):
+With ~10 burns/year (0.143 km/day, 5 km a burn):
 
 ```
 propellant/year ≈ 10 × 0.175 = 1.75 kg/yr  ≈ 4.4% of wet mass
@@ -461,27 +624,26 @@ v_rel = v_sat − ωₑ × r⃗            ← velocity relative to atmosphere
 a_drag = −½ Cd (A/m) ρ(r) |v_rel| v_rel
 ```
 
-ρ(r) comes from the Vallado piecewise exponential model (9 altitude layers with bases between 200–700 km).
+ρ(r) comes from the Vallado piecewise exponential model (9 altitude layers with bases between 200–700 km), scaled with F10.7 by my own approximation (see the app's method above).
 
 The integrator is seeded from SGP4 at the TLE epoch. From that point it propagates independently — any divergence from SGP4 reflects genuine differences between the two force models (mainly: SGP4's calibrated B* vs the assumed Cd·A/m).
 
 ---
 
-## Assumptions and limitations
+## Assumptions and limitations of the app
 
 - SGP4 is optimised for short-arc propagation (days to weeks); accuracy degrades over months as B* is fixed at epoch
 - Stationkeeping simulation uses a constant decay rate — valid for short windows (~weeks); the measured 7-day rate varied from 0.06 to 0.19 km/day in Sep–Dec 2026
 - Custom propagator scales a fixed density table by a single F10.7 value held constant over the run; actual density varies by up to 10× with the solar cycle
 - Only J2 gravitational harmonic modelled; J3–J6, lunar/solar third-body, and SRP are omitted
 - Trajectory change at each burn is instantaneous (impulsive ΔV approximation); burn duration is estimated from thrust and shown in the maneuver log for reference
-- Isp and wet mass default to values from public mission docs; actual values are proprietary and may differ
+- Isp and wet mass are assumed; the operators' real values may differ
 
 ---
 
 ## Possible next steps
 
 - Replace the exponential atmosphere with NRLMSISE-00 (operational standard; the current scaling is a single-parameter approximation)
-- Integrate between burns with the custom propagator — remove the constant-decay assumption
 - Annual ΔV budget heatmap: sweep altitude × deadband, visualise the design trade space
 - J2 RAAN drift: propagate the orbital plane over 90 days, show SSO maintenance requirement
 - Conjunction screening: minimum approach distance to catalogued debris over a 7-day window
@@ -491,16 +653,24 @@ The integrator is seeded from SGP4 at the TLE epoch. From that point it propagat
 ## Repository layout
 
 ```
-data/           saved TLE, NUSAT-26 orbit history and F10.7 history (reproducible results)
-docs/           figures shown in this README
-scripts/        decay_history.py — measured decay vs solar activity
-tests/          physics and measured-decay checks (pytest)
-src/            source code — one module per phase + Streamlit app
-  app.py                  Streamlit web app (About, Altitude Decay, Ground Track, Globe, Stationkeeping)
-  phase1_altitude_plot.py SGP4 altitude decay figure
-  phase1_groundtrack.py   24-hour ground track figure
-  phase2_stationkeeping.py stationkeeping simulation
-  propagator.py           custom RK45 numerical integrator
-figures/        output plots (git-ignored; reproduced by running the scripts)
-requirements.txt pip dependencies
+site/                     the page: plain HTML, CSS and JavaScript, no build step
+  js/                     one file per part; sim.js is the simulator's model
+  assets/, vendor/        font and Earth images; satellite.js
+  tests/                  JavaScript tests (not published)
+  data/                   built from the data branch (git-ignored)
+src/orbitkeeper/          collects the orbits and builds site/data
+  collect.py, seed.py     latest orbits from Space-Track; one-time history download
+  lifts.py, decay.py      finding real lifts; the sinking model and forecasts
+  sun.py, far.py          Sun activity; James Webb and the Moon
+  build.py                writes the page's data files
+src/                      the earlier version
+  app.py                  Streamlit app
+  phase1_*.py, phase2_*.py  height, ground track and stationkeeping
+  propagator.py           numerical integrator; its density table is also used by the page
+.github/workflows/        tests, one-time download, and collect-build-publish
+tests/                    Python tests
+scripts/                  decay_history.py: measured decay vs solar activity
+data/                     saved TLE, NUSAT-26 history and F10.7 history, for the earlier version
+docs/                     figures shown in this README
+figures/                  output of the scripts (git-ignored)
 ```

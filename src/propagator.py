@@ -72,7 +72,7 @@ def _f107_scale(alt_km: float, f107: float, f107_ref: float = 150.0) -> float:
     Scale table density for actual F10.7 vs reference (150 SFU, mean solar).
     Uses empirical exponential sensitivity:  scale = exp(β × ΔF10.7)
     β increases with altitude (more sensitive at higher altitudes).
-    Based on standard atmospheric model solar-activity sensitivity data.
+    The β values are this project's own approximation, not from a published model.
     """
     if f107 == f107_ref:
         return 1.0

@@ -1,9 +1,8 @@
 name: Tests
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:          # site.yml runs these before it publishes, so also on every push to main
 
 permissions:
   contents: read
@@ -20,7 +19,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: pip install -r requirements.txt pytest
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pip install -r requirements.txt pytest -c .github/constraints.txt
       - run: python -m pytest tests
         env:
           MPLBACKEND: Agg
+      - run: node --test "site/tests/*.test.mjs"
