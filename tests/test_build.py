@@ -819,6 +819,32 @@ def test_summary():
     assert build._summary([]) == {"n": 0}
 
 
+def test_launches_vote_once():
+    def drops(**ratios):
+        return {i: {"real_km": 10, "model_km": 10 * r} for i, r in ratios.items()}
+    launches = {"a": "2024-149", "b": "2024-149", "c": "2024-149", "d": "2025-009"}
+    votes = build._by_launch(drops(a=1.0, b=1.1, c=3.0, d=1.6), launches)
+    assert votes == {"launches": 2, "launches_within_25_percent": 1}    # medians 1.1 and 1.6
+    assert build._by_launch(drops(a=1.0, x=1.0), launches)["launches"] == 2     # x is not listed
+    assert build._by_launch({}, launches) == {}
+
+
+def test_check_json_compares_the_densities_on_the_same_satellites(site):
+    check = read(site / "check.json")
+    assert set(check["compare"]) == {"older model", "trailing mean"}
+    for days in map(str, build.AHEAD_DAYS):
+        new = check["look_ahead"][days]["summary"]["all"]
+        for other in check["compare"].values():
+            assert other[days]["n"] == new["n"] and other[days]["launches"] == new["launches"]
+            assert other[days] != new
+    t, h = store.load(FIXTURES, NUSAT26)
+    old = build._look_ahead(t, h, find_lifts(t, h), SUN)
+    trailing = air.table(SUN, "trailing").at(float(orbit(NUSAT26)["INCLINATION"]))
+    result = build._study((FIXTURES, NUSAT26, SUN, DUE, air.table(SUN).at(97.5), trailing))
+    assert result["compare"] == {"older model": old, "trailing mean": build._look_ahead(
+        t, h, find_lifts(t, h), SUN, trailing)}
+
+
 # --- far.json ---
 
 def test_far_positions(tmp_path):

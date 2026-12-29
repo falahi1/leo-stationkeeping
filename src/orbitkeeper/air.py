@@ -113,7 +113,7 @@ def _read(times, grid, t, h_km) -> float:
     return math.exp(sum(w * (a + after * (b - a)) for w, a, b in zip(weights, low, high)))
 
 
-_made = {}      # tables made by this process, so that asking twice costs nothing
+_made = {}      # the parts of tables made by this process, so that asking twice costs nothing
 
 
 def table(sun, mean81="centred", future_ap=FUTURE_AP, workers=None) -> Table:
@@ -126,16 +126,19 @@ def table(sun, mean81="centred", future_ap=FUTURE_AP, workers=None) -> Table:
         f107 = sun.forecast(future_t, case)
         blocks.append((future_t, f107, f107, np.full(future_t.size, float(future_ap))))
 
-    inputs = np.concatenate([np.array(block) for block in blocks], axis=1)      # [t, f107, f107a, ap]
-    key = inputs.tobytes(), INCLINATIONS, HEIGHTS_KM.tobytes()
-    if key not in _made:
+    blocks = [np.array(block) for block in blocks]                  # rows t, f107, f107a and ap
+    keys = [(block.tobytes(), INCLINATIONS, HEIGHTS_KM.tobytes()) for block in blocks]
+    missing = {key: block for key, block in zip(keys, blocks) if key not in _made}
+    if missing:
+        inputs = np.concatenate(list(missing.values()), axis=1)
         jobs = [(*inputs[:, i:i + CHUNK_DAYS], inclination, HEIGHTS_KM)
                 for inclination in INCLINATIONS for i in range(0, inputs.shape[1], CHUNK_DAYS)]
         with Pool(workers) as pool:
             rows = np.concatenate(pool.starmap(log_density, jobs, chunksize=1))
         if not np.isfinite(rows).all():
             raise ValueError("MSIS gave a density that is not a number")
+        ends = np.cumsum([block.shape[1] for block in missing.values()])[:-1]
         grid = rows.reshape(len(INCLINATIONS), -1, HEIGHTS_KM.size)
-        past, *futures = np.split(grid, np.cumsum([block[0].size for block in blocks])[:-1], axis=1)
-        _made[key] = Table(past_t, past, future_t, dict(zip(sun.months, futures)))
-    return _made[key]
+        _made.update(zip(missing, np.split(grid, ends, axis=1)))
+    past, *futures = (_made[key] for key in keys)
+    return Table(past_t, past, future_t, dict(zip(sun.months, futures)))

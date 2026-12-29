@@ -18,7 +18,9 @@ forecasts.json    height_km at day t, drop_km_month (tracked), and then either
                   short_since says what the tracking starts after: "lift", "gap" or, for a
                   new satellite, "start".
 sun.json          F10.7, measured and forecast, and the density table (see _sun_json)
-check.json        the model against tracking, two ways (see _along_track and _look_ahead)
+check.json        the model against tracking, two ways (see _along_track and _look_ahead).  compare
+                  has the summaries of the second for two other air densities: the older model
+                  (Vallado's table scaled with F10.7), and MSIS with the trailing 81-day mean
 far.json          where James Webb and the Moon are (see far.py)
 """
 
@@ -94,6 +96,7 @@ def build(data, out, now=None, session=None, workers=None) -> str:
 
     try:
         table = air.table(f107, workers=workers)
+        trailing = air.table(f107, "trailing", workers=workers)
     except ValueError as error:
         raise BuildError(f"no air density ({error})") from error
 
@@ -104,8 +107,11 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     satellites = [s for s in seed.read_satellites() if s["id"] in orbits or s["id"] == WEBB]
     catalogue = {r["NORAD_CAT_ID"]: r
                  for r in json.loads((data / "catalogue.json").read_text(encoding="utf-8"))}
-    density = {i: table.at(float(r["INCLINATION"])) for i, r in orbits.items()
-               if store.history_path(data, i).exists()}
+    density = {}
+    for i, r in orbits.items():
+        if store.history_path(data, i).exists():
+            inclination = float(r["INCLINATION"])
+            density[i] = table.at(inclination), trailing.at(inclination)._replace(future={})
     studies = _studies(data, satellites, catalogue, f107, density, now, workers)
     down = _come_down(orbits, studies, f107, table)
     for i in sorted(down):
@@ -126,7 +132,7 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     files = {"satellites": _satellites_json(satellites, catalogue, orbits, studies, now),
              "forecasts": forecasts,
              "sun": _sun_json(f107),
-             "check": _check_json(satellites, studies),
+             "check": _check_json(satellites, studies, catalogue),
              "far": far.load(data)}
     for name, content in files.items():
         store.write_text(new / f"{name}.json", _dumps(content))
@@ -262,20 +268,40 @@ def _sun_json(f107):
                         "table": propagator._ATM.tolist(), "sun_scaling": SUN_SCALING}}
 
 
-def _check_json(satellites, studies):
+def _check_json(satellites, studies, catalogue):
     """satellites: real_km and model_km, the real and the modelled drop.  summary: the same
     for "all" and for "doves", which change their drag on purpose, as numbers of satellites
-    and the middle, 10% and 90% values of model over real."""
+    and the middle, 10% and 90% values of model over real.  Satellites launched together are
+    much alike, so "all" also has the number of launches, each judged by its middle satellite."""
     doves = {s["id"] for s in satellites if s["family"] == "Dove"}
+    launches = {i: r["OBJECT_ID"][:8] for i, r in catalogue.items() if r.get("OBJECT_ID")}
+
+    def everyone(drops):
+        return {**_summary(list(drops.values())), **_by_launch(drops, launches)}
 
     def test(drops):
         drops = {i: d for i, d in drops.items() if d}
-        return {"summary": {"all": _summary(list(drops.values())),
+        return {"summary": {"all": everyone(drops),
                             "doves": _summary([d for i, d in drops.items() if i in doves])},
                 "satellites": drops}
     return {"along_track": test({i: r["along_track"] for i, r in studies.items()}),
             "look_ahead": {str(days): test({i: r["look_ahead"].get(days) for i, r in studies.items()})
-                           for days in AHEAD_DAYS}}
+                           for days in AHEAD_DAYS},
+            "compare": {name: {str(days): everyone({i: r["compare"][name][days] for i, r in studies.items()
+                                                    if days in r["compare"][name]})
+                               for days in AHEAD_DAYS}
+                        for name in ("older model", "trailing mean")}}
+
+
+def _by_launch(drops, launches):
+    """How many launches, and how many whose middle satellite came within 25%."""
+    ratios = {}
+    for i, d in drops.items():
+        ratios.setdefault(launches.get(i, i), []).append(d["model_km"] / d["real_km"])
+    if not ratios:
+        return {}
+    middle = np.array([np.median(r) for r in ratios.values()])
+    return {"launches": len(ratios), "launches_within_25_percent": int((abs(middle - 1) <= CLOSE).sum())}
 
 
 def _summary(drops):
@@ -296,7 +322,7 @@ def _studies(data, satellites, catalogue, f107, density, now, workers) -> dict[s
         i = s["id"]
         due = _history_due(_day_in(catalogue.get(i, {}), "LAUNCH"))
         if store.history_path(data, i).exists():
-            jobs.append((data, i, f107, due, density.get(i)))
+            jobs.append((data, i, f107, due, *density[i]))
         elif s["history"] == "1" and now.replace(tzinfo=None) > due:
             failed[i] = "no history file"
     with Pool(workers) as pool:
@@ -331,10 +357,11 @@ def _history_due(launched) -> datetime:
 def _study(job) -> dict | str | None:
     """What the tracking of one satellite says, what went wrong, or None if there is none to go on.
 
-    With no density at the end of the job, the older model is used.
+    The job can end with two densities: the one to use, and the one with the trailing mean to
+    compare it with.  Without them the older model is used, and nothing is compared.
     """
     data, sat_id, f107, due, *given = job
-    density = given[0] if given else None
+    density, trailing = given or (None, None)
     try:
         epochs = store.epochs(data, sat_id)
         if not epochs:
@@ -361,7 +388,9 @@ def _study(job) -> dict | str | None:
         return {"lifts": counted, "heights": heights, "thinned_km": thinned_km,
                 "forecast": forecast,
                 "along_track": _along_track(t, h, found, B, f107, density) if B else None,
-                "look_ahead": _look_ahead(all_t, all_h, found, f107, density)}
+                "look_ahead": _look_ahead(all_t, all_h, found, f107, density),
+                "compare": {"older model": _look_ahead(all_t, all_h, found, f107),
+                            "trailing mean": _look_ahead(all_t, all_h, found, f107, trailing)} if given else {}}
     except RuntimeError as error:                           # the solver gave up
         return f"{type(error).__name__}: {error}"
 
