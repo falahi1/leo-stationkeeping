@@ -35,8 +35,7 @@ st.set_page_config(
 
 # Above the password gate, so that everybody sees it
 st.info("This is an earlier version. The new one is "
-        "**[OrbitKeeper](https://falahi1.github.io/leo-stationkeeping/)**, "
-        "which needs no password.")
+        "**[OrbitKeeper](https://falahi1.github.io/leo-stationkeeping/)**.")
 
 # ---------------------------------------------------------------------------
 # Password gate (active only when APP_PASSWORD secret is set)
