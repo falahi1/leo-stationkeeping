@@ -151,7 +151,7 @@ None of them endorses this project.
 
 ## The earlier version
 
-Before the page I built a Streamlit app: **[leo-stationkeeping.streamlit.app](https://leo-stationkeeping.streamlit.app)**. It may be asleep, or ask for a password. The rest of this README covers its method and results.
+Before the page I built a Streamlit app: **[leo-stationkeeping.streamlit.app](https://leo-stationkeeping.streamlit.app)**. It may be asleep; if so, wake it with the button it shows. The rest of this README covers its method and results.
 
 | Part | What it does |
 |---|---|
