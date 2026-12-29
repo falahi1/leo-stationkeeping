@@ -214,7 +214,7 @@ def test_a_one_day_storm_is_not_stepped_over():
 
 def test_an_msis_forecast_uses_each_case_and_has_converged(msis, monkeypatch):
     days = decay.forecast(420, 360, 0.02, SUN, msis)
-    for name, drag, case in (("early", 3, "high"), ("mid", 1, "mid"), ("late", 0.5, "low")):
+    for name, drag, case in (("early", 2.5, "high"), ("mid", 1, "mid"), ("late", 1 / 2.3, "low")):
         t, _ = decay.sink(420, 360, SUN.end - 360, 0.02 * drag, None, lambda t, h: msis.forecast(t, h, case))
         assert days[name] == pytest.approx(t[-1] - 360, abs=0.01)
     monkeypatch.setattr(decay, "MAX_STEP_DAYS", decay.MAX_STEP_DAYS / 2)

@@ -179,7 +179,7 @@ export function simLabels({ settings, run, real, future, more }) {
   const { sat } = settings, labels = [];
   if (sat) labels.push(['Real', 'Tracked height.']);
   const measured = "the Sun's measured activity (CelesTrak)", predicted = 'forecasts of the Sun by NOAA and CelesTrak';
-  if (future) labels.push(['Simulated', `Your run. It uses ${predicted}, and the real time to come down could be anywhere from a third to twice as long.`]);
+  if (future) labels.push(['Simulated', `Your run. It uses ${predicted}, and the real time to come down could be anywhere from 0.4 to 2.3 times as long.`]);
   else labels.push(['Simulated', `${real ? 'Model height' : 'Your run'}, using ${measured}.${more ? ` After that it uses ${predicted}, so the years are rough.` : ''}`]);
   if (run.lifts.length || (more ?? settings).lifts.length) labels.push(['Calculated', `${more ? 'Fuel left' : 'Push and fuel used'}, from the heights of each lift.`]);
   labels.push(['Assumed', `${assumedText(settings)}${future || more ? ` In the forecast, magnetic activity (Ap) stays at ${FUTURE_AP}.` : ''}`]);

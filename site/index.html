@@ -149,18 +149,18 @@
     <details id="life-trust"><summary>How far can you trust this?</summary>
       <p>When I built this in December 2026, I tried the method on 27 satellites, using only the tracking available at an earlier time. 14 had come down since then and 13 were still up.</p>
       <ul>
-        <li>About a month ahead, it was right to within 20%.</li>
-        <li>Three months to a year ahead, the real time was anywhere from a third to twice the best guess.</li>
+        <li>A month ahead, the real time was 0.9 to 1.4 times the best guess.</li>
+        <li>Three months to a year ahead, it was anywhere from 0.4 to 2.3 times.</li>
       </ul>
-      <p>The range uses those errors, plus high and low forecasts for the Sun. NOAA gives both until about 2030. After that I use CelesTrak's long-range estimate, with 20% either way assumed. It leaves out solar storms and any future lifts.</p>
+      <p>The range uses those errors, plus high and low forecasts for the Sun. NOAA gives both until about 2030. After that I use CelesTrak's long-range estimate, with 20% either way assumed. Magnetic activity (Ap) is held at 11, its mean from 2021 to 2026 <span class="tag">Assumed</span>. Between a quiet and an active year, that moves the best guess by about 5% either way. The range leaves out single solar storms and any future lifts.</p>
       <p>The page also checks itself each time its data is updated:</p>
       <ul>
         <li id="trust-along">I take each satellite's drag from up to 60 days of its latest tracking, and try it on the tracking before that. The drop came within 25% for <span id="trust-along-result"></span>.</li>
         <li id="trust-ahead">A harder test starts in the past, uses only the tracking known then, and runs forward with the Sun's real activity. <span id="trust-ahead-result"></span></li>
-        <li id="trust-scope">These tests cover only satellites that are still flying and have enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity.</li>
+        <li id="trust-scope">These tests cover only satellites that are still flying and have enough tracking, and leave out those lifted during the harder one. They all flew under the same Sun, so together they test only one stretch of its activity. And they use its real activity, so they test the air density and not the Sun forecast.</li>
         <li id="trust-lost" hidden>The results of these checks couldn't be loaded.</li>
       </ul>
-      <p>The forecast starts from NOAA's prediction for the Sun. In December 2026 that was above what had just been measured, which made the best guess roughly 3 to 19 days early. Further ahead, my model adds to that: in the one-year test at that time, it typically made satellites fall 35% too far. So for a date a year or more away, the best guess tends to be early.</p>
+      <p>The forecast starts from NOAA's prediction for the Sun. In December 2026 that was above what had just been measured, which makes the best guess a little early.</p>
     </details>
   </div>
 </section>
@@ -250,12 +250,12 @@
       <p class="caption" id="sim-labels"></p>
       <details><summary>How is this worked out?</summary>
         <ul>
-          <li>The model is a circular orbit slowed by the air. The air density comes from Vallado's published table.</li>
-          <li><span class="tag">Assumed</span> How the density changes with the Sun's radio output is my own approximation, not a published one. It's a likely cause of the weak one-year result (26 of 117 satellites within 25% in December 2026), but I haven't proven that.</li>
+          <li>The model is a circular orbit slowed by the air. The air density comes from NRLMSISE-00, a published model of the atmosphere. I average it around the orbit and over all times of day. It changes with the height, the date, the tilt of the orbit, the Sun's radio output and magnetic activity.</li>
+          <li>For days that are measured, the Sun's radio output and the magnetic activity are real. In the forecast, the magnetic activity is <span class="tag">Assumed</span> to stay at its usual level.</li>
           <li>Each satellite's drag comes from up to 60 days of its latest tracking. In a replay that starts earlier, everything before that is a test on dates the drag wasn't fitted to.</li>
           <li>With the real burns, the lift dates and heights come from tracking. Only the drops between them are the model's.</li>
-          <li>Left alone it does worse. In December 2026 I replayed NUSAT-26's lifts without correcting the height, and it was 13 km too low after a year. A satellite that is a little too low meets thicker air, so the error grows. That's why operators keep checking the tracking.</li>
-          <li>The fit isn't always this good. On 27 December 2026 I looked at the replays of all 14 satellites with real burns. NUSAT-37 ended furthest out, about 21 km too high. The biggest miss before a lift was NUSAT-39's: 30 km too low after 105 days.</li>
+          <li>Left alone it does worse. In December 2026 I replayed NUSAT-26's lifts without correcting the height, and it was 25 km too low after a year. A satellite that is a little too low meets thicker air, so the error grows. That's why operators keep checking the tracking.</li>
+          <li>The fit isn't always this good. On 27 December 2026 I looked at the replays of all 14 satellites with real burns. NUSAT-37 ended furthest out, about 42 km too low. The biggest miss before a lift was NUSAT-44's: 21 km too low after 269 days.</li>
           <li id="wider-test"></li>
           <li>Masses are from GCAT, and the Space Station's is from NASA. Where none is listed, I assume the usual one of its family. Area is worked out from the drag, with a drag coefficient of 2.2 assumed.</li>
           <li>The Sun's past activity is from CelesTrak. Its future is NOAA's forecast until about 2030, then CelesTrak's.</li>
@@ -277,7 +277,9 @@
     <div><dt>Worked out by hand</dt><dd>The push a lift needs, and the drag force on a satellite.</dd></div>
     <div><dt>Done with help</dt><dd>I used Claude Code to write the code and design the page.</dd></div>
     <div><dt>What went wrong</dt><dd>My first table of air density was wrong, so the drag was too. I replaced it with Vallado's published one and added tests. I compared one date, using the Sun's real activity that week. The new table gave a drop of 0.107 km a day <span class="tag">Calculated</span>, and tracking showed 0.115 <span class="tag real">Real</span>.</dd></div>
-    <div><dt>What it leaves out</dt><dd>Steering, dodging debris, solar storms, and any fuel used before the runs start.</dd></div>
+    <div><dt>What got better</dt><dd>Over a year that table still failed: starting a year back, only 27 of 117 satellites fell as far as tracking shows, to within 25%. In December 2026 I replaced it with a published model of the atmosphere, NRLMSISE-00, and it became 96 <span class="tag">Simulated</span>. These came from only 18 launches: 5 were typically within 25% before, and 17 after.</dd></div>
+    <div><dt>What got worse</dt><dd>Over 90 days it went from 183 to 174 of 202 satellites, and over 180 days from 161 to 153 of 191.</dd></div>
+    <div><dt>What it leaves out</dt><dd>Steering, dodging debris, future solar storms, and any fuel used before the runs start.</dd></div>
   </dl>
 </section>
 </main>

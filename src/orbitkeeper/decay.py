@@ -37,10 +37,12 @@ MIN_DROP_KM = 0.3       # a smaller drop could be scatter, or hide lifts too sma
 B_RANGE = 1e-4, 0.15    # assumed limits, m2/kg.  The 253 histories gave 0.007 to 0.083
 
 # The date range: drag multiplier and Sun for each date.
-FAR = {"early": (3, "high"), "mid": (1, "mid"), "late": (0.5, "low")}   # from the sketch's back-tests
+# FAR covers scripts/backtest.py, rounded outwards: 90 to 365 days ahead, the real time was 0.42 to 2.29
+# times the predicted one.
+FAR = {"early": (2.5, "high"), "mid": (1, "mid"), "late": (1 / 2.3, "low")}
 NEAR = {"early": (1 / 0.7, "high"), "mid": (1, "mid"), "late": (1 / 1.5, "low")}
-NEAR_DAYS = 45          # NEAR applies below this.  Back-tests a month ahead gave 0.84 to 1.19 times
-                        # the predicted time, widened by us to 0.7 to 1.5
+NEAR_DAYS = 45          # NEAR applies below this.  A month ahead it was 0.90 to 1.36 times, from too few
+                        # launches to change our 0.7 to 1.5
 
 
 def sink(h_km, t0, days, B, f107, rho=None) -> tuple[np.ndarray, np.ndarray]:

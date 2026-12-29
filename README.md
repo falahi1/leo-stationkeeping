@@ -55,33 +55,74 @@ Further down, the older results give about 10 burns a year. They use a faster ra
 
 ## How it was checked
 
-These results compare the model (Simulated) with tracking (Real), on 27 December 2026. The page repeats the four tests below each time its data is updated, so its numbers move on.
+In December 2026 I replaced the weakest part of the model, its air density. It now uses NRLMSISE-00, a published model of the atmosphere, and the **one-year result went from 27 to 96 of 117 satellites within 25%**.
 
-| Test | Satellites tested | Drop within 25% of the tracking |
-|---|---|---|
-| Drag from the latest tracking (up to 60 days), tried on the tracking before that | 199 | 161 |
-| Start 90 days in the past and run forward | 202 | 181 |
-| Start 180 days in the past | 191 | 158 |
-| Start a year in the past | 117 | **26** |
+The table compares the model (Simulated) with tracking (Real), on the data of 28 December 2026. Each test takes only the tracking known at the start, then runs forward to today with the Sun's real activity.
 
-**The one-year result is weak.** Typically, the model made them fall 35% too far, so dates that far ahead tend to be early. A likely cause, not proven, is how my model scales the air density with the Sun. The table of air density is Vallado's, but the scaling is my own approximation (Assumed).
+| Start | Satellites | Older density | **NRLMSISE-00 (in use)** | NRLMSISE-00, trailing mean |
+|---|---|---|---|---|
+| 90 days ago | 202 | 183, typically 12% too little | **174, 5% too far** | 184, 9% too little |
+| 180 days ago | 191 | 161, 2% too far | **153, 12% too little** | 164, 4% too far |
+| A year ago | 117 | 27, 33% too far | **96, 7% too little** | 97, 1% too little |
 
-The last three tests use only the tracking known at the start, but the Sun's real activity afterwards. So they test the model, not the Sun forecast.
+Each cell has the number whose drop came within 25% of the tracking, and how far the typical (median) one fell. By launch, with each launch judged by its middle satellite, the results within 25% are:
 
-Planet's Doves are harder to model, because they change their drag on purpose. In the first test, 72 of 97 came within 25%.
+| Start | Launches | Older density | **NRLMSISE-00 (in use)** | NRLMSISE-00, trailing mean |
+|---|---|---|---|---|
+| 90 days ago | 23 | 23 | **23** | 23 |
+| 180 days ago | 22 | 22 | **21** | 22 |
+| A year ago | 18 | 5 | **17** | 18 |
 
-**Forecast dates.** I tried the method on 27 satellites, using only earlier tracking. 14 had come down since then and 13 were still up. About a month ahead it was right to within 20%. Three months to a year ahead, the real time was anywhere from a third to twice the best guess. The page's date ranges are that wide for this reason.
+**What got worse.** At 90 and 180 days the older density did slightly better: 183 against 174, and 161 against 153. A forecast a month ahead and some replays are worse too, as shown further down.
 
-**Replays of real lifts**
-- NUSAT-26: typically 1.3 km out just before a lift, and 4.2 km at worst. The model restarts from the tracked height after each lift. In the 18 months since the last one it has run on its own, and says 420 km where tracking says 418.
-- Of the 14 I can replay, NUSAT-37 ended furthest out, about 21 km too high. The biggest miss before a lift was NUSAT-39's: 30 km too low after 105 days.
-- Without those restarts, NUSAT-26 was 13 km too low after a year.
+**Which 81-day mean?** NRLMSISE-00 takes the Sun's radio output (F10.7) of the day before, and its mean over 81 days. I use the mean centred on the day, because the model was fitted with that one. The trailing mean scored a little better, but I only saw that afterwards, and picking it for that reason would be tuning on the test.
+
+**Which part fixed it?** I changed one thing at a time and scored each version the same way (`scripts/ablation.py`):
+
+| Version | 90 days, of 202 | 180 days, of 191 | A year, of 117 | A year, launches of 18 |
+|---|---|---|---|---|
+| Older density: Vallado's table, my own scaling with the Sun in steps | 183 | 161 | 27 | 5 |
+| The same scaling without the steps | 181 | 162 | 30 | 5 |
+| NRLMSISE-00 at a fixed, middling Sun, with my scaling | 163 | 154 | 90 | 14 |
+| All NRLMSISE-00, but only the daily F10.7 is real | 160 | 142 | 13 | 2 |
+| The 81-day mean is real too | 174 | 156 | 96 | 16 |
+| Magnetic activity (Ap) is real too: the one in use | 174 | 153 | 96 | 17 |
+
+I had blamed my own scaling with the Sun. That was mostly wrong: keeping it and changing only how the density varies with height and season gives 90 of 117. With NRLMSISE-00's own response to the Sun, the 81-day mean matters most, and Ap makes almost no difference to the count.
+
+**Limits of these tests**
+- The 117 satellites came from only 18 launches. Satellites from one launch fly alike, so the launch counts say more than the satellite counts.
+- They cover one stretch of the Sun's activity, from June 2024 on.
+- They use the Sun's real activity, so they test the density and not the Sun forecast.
+- They leave out satellites that have come down, and those lifted during the test.
+- The density is an average over the whole orbit and all times of day. Most of these satellites always cross the equator at the same local time, and the drag fitted to each one takes up the difference.
+
+The page repeats these tests each time its data is updated, so its numbers move on. It also tries each satellite's latest drag (up to 60 days) on the tracking before that: the drop came within 25% for 166 of 199, against 162 with the older density. Planet's Doves are harder to model, because they change their drag on purpose.
+
+**Forecast dates.** I tried the method on 27 satellites, using only what was known at an earlier time: 14 have come down since and 13 were still up (`scripts/backtest.py`). The numbers are the real time divided by the predicted time.
+
+| Ahead | Satellites | Older density | NRLMSISE-00 |
+|---|---|---|---|
+| 30 days | 14 | 0.84 to 1.19 | 0.90 to 1.36 |
+| 90 days | 14 | 0.35 to 1.88 | 0.46 to 2.29 |
+| 180 days | 14 | 0.55 to 1.85 | 0.52 to 1.50 |
+| 365 days | 14 | 0.32 to 1.35 | 0.42 to 1.13 |
+| 180 days, still up | 13 | 0.47 to 1.20 | 0.54 to 1.32 |
+
+A month ahead it got worse, and a year ahead better. The page's date ranges come from this: 0.4 to 2.3 times the best guess, or 0.7 to 1.5 times in the last 45 days, with high and low forecasts of the Sun on top. The first range changed with the new density, because at least 90% of the results fell inside the range set by the other launches. The second didn't pass that test, so I left it. The 14 that came down are from only 4 launches.
+
+**Assumed magnetic activity.** Nobody forecasts Ap years ahead, so I hold it at 11, its mean from 2021 to 2026 (Assumed). At 7, about the quietest of those years, the time left is typically 5% longer, and at 16, about the most active, 5% shorter. For NUSAT-26 that is 392 or 341 days instead of 363 (`scripts/ap_check.py`, Simulated).
+
+**Replays of real lifts**, on the data of 27 December 2026
+- NUSAT-26: typically 1.5 km out just before a lift, and 2.8 km at worst (older density: 1.3 and 4.2). The model restarts from the tracked height after each lift. In the 18 months since the last one it has run on its own, and says 412 km where tracking says 418 (older: 420).
+- Of the 14 I can replay, NUSAT-37 ended furthest out, about 42 km too low (older: 21 km too high). The biggest miss before a lift was NUSAT-44's: 21 km too low after 269 days (older: NUSAT-39's, 30 km after 105 days).
+- Without those restarts, NUSAT-26 was 25 km too low after a year (older: 13 km).
 
 **What wasn't checked**
-- Satellites without enough tracking, and everything in a higher orbit. The four tests also leave out satellites that have come down.
-- Any other kind of Sun. All the tests cover the same stretch of its activity, from June 2024 on.
+- Satellites without enough tracking, and everything in a higher orbit.
+- Any other kind of Sun than that from June 2024 on.
 
-**What the model leaves out:** steering, dodging debris, solar storms, and fuel used before a run starts. Fuel and engine are mostly assumed. For NUSAT-26 I assume a full 3 kg tank in June 2024 and a hydrazine engine with a specific impulse of 220 s.
+**What the model leaves out:** steering, dodging debris, future solar storms, and fuel used before a run starts. Fuel and engine are mostly assumed. For NUSAT-26 I assume a full 3 kg tank in June 2024 and a hydrazine engine with a specific impulse of 220 s.
 
 ---
 
@@ -131,14 +172,15 @@ PYTHONPATH=src python -m orbitkeeper.collect --data ../orbitkeeper-data
 
 - **Worked out by hand:** the push a lift needs, and the drag force on a satellite.
 - **Done with AI:** I used Claude Code to write the code and design the page.
-- **What went wrong:** my first table of air density was wrong, so the drag was too. I replaced it with Vallado's published one and added tests.
+- **What went wrong:** my first table of air density was wrong, so the drag was too. I replaced it with Vallado's published one and added tests. That one fell short over a year, so the page now uses NRLMSISE-00.
 
 ---
 
 ## Credits
 
 - Orbit data: U.S. Space Command, via [Space-Track.org](https://www.space-track.org).
-- Sun activity: [CelesTrak](https://celestrak.org) for past values and the long-range estimate, [NOAA SWPC](https://www.swpc.noaa.gov) for the forecast to about 2030. The saved 2026 history of NUSAT-26 in `data/` is also from CelesTrak.
+- Sun activity: [CelesTrak](https://celestrak.org) for past values and the long-range estimate, [NOAA SWPC](https://www.swpc.noaa.gov) for the forecast to about 2030. The saved 2026 history of NUSAT-26 and the tracking in `data/backtest/` are also from CelesTrak.
+- Air density: NRLMSISE-00 (Picone et al., 2002, *Journal of Geophysical Research* 107, 1468), run with [pymsis](https://github.com/SWxTREC/pymsis). MSIS 2.1 scored about the same in a trial. I chose the older version because pymsis says the newer code may not be used commercially without asking the Naval Research Laboratory.
 - James Webb and Moon positions: [NASA JPL Horizons](https://ssd.jpl.nasa.gov/horizons/).
 - Satellite owners at launch, makers, models, sizes, masses and purposes: [GCAT](https://planet4589.org/space/gcat/) by Jonathan McDowell, CC BY 4.0. The Space Station's mass is from NASA.
 - Earth images: NASA Earth Observatory.
@@ -163,7 +205,7 @@ Before the page I built a Streamlit app: **[leo-stationkeeping.streamlit.app](ht
 It covers four families: Satellogic ÑuSat, Planet Labs Dove, Spire LEMUR and the ISS.
 
 It differs from the page in three ways:
-- **Rate:** the app holds one constant rate. The page's model changes the drag with the height and the Sun's daily activity.
+- **Rate:** the app holds one constant rate. The page's model changes the drag with the height and the Sun's daily activity, using NRLMSISE-00. The app's own propagator still uses Vallado's table.
 - **Height:** unless a section says otherwise, it is distance from the Earth's centre minus 6371 km. The page subtracts 6378.137 km, so its heights are 7.1 km lower.
 - **Words:** a "burn" below is one whole raise, which takes two firings of the engine. The page calls it a lift.
 
