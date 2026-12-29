@@ -70,3 +70,14 @@ def test_celestrak_fallback_requests_one_satellite(urls):
     celestrak = [u for u in urls if "celestrak.org" in u]
     assert len(celestrak) == 1
     assert "CATNR=52184" in celestrak[0]
+
+
+@pytest.mark.parametrize("password", ["", "test"])
+def test_link_to_the_new_page_shows_with_or_without_the_password_box(password):
+    at = AppTest.from_file(str(ROOT / "src/app.py"), default_timeout=60)
+    at.secrets["APP_PASSWORD"] = password
+    at.run()
+    assert not at.exception
+    assert any(t.label == "Password" for t in at.text_input) == bool(password)
+    assert at.main[0].type == "info"        # the first thing on the page
+    assert "https://falahi1.github.io/leo-stationkeeping/" in at.info[0].value
