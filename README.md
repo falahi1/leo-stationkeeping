@@ -57,7 +57,7 @@ Further down, the older results give about 10 burns a year. They use a faster ra
 
 In December 2026 I replaced the weakest part of the model, its air density. It now uses NRLMSISE-00, a published model of the atmosphere, and the **one-year result went from 27 to 96 of 117 satellites within 25%**.
 
-The table compares the model (Simulated) with tracking (Real), on the data of 28 December 2026. Each test takes only the tracking known at the start, then runs forward to today with the Sun's real activity.
+The table compares the model (Simulated) with tracking (Real), on the data of 28 December 2026 (commit `8807eba` of the `data` branch). Each test takes only the tracking known at the start, then runs forward to today with the Sun's real activity.
 
 | Start | Satellites | Older density | **NRLMSISE-00 (in use)** | NRLMSISE-00, trailing mean |
 |---|---|---|---|---|

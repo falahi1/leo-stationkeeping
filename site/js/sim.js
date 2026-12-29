@@ -114,8 +114,9 @@ export function runSim(options, sun, stepDays = STEP_DAYS) {
   }
 
   // One step.  The rate bends at every point of the air and at the edges of its layers, where the older
-  // model's jumps, so a step stops at both.  It also needs a fourth-order method: F10.7 went from 223 to 401 and back within
-  // two days in July 2024, and there the midpoint rule with this step is up to 0.1 km out.
+  // model's jumps, so a step stops at both.  It also needs a fourth-order method: F10.7 went from 223
+  // to 401 and back within two days in July 2024, and there the midpoint rule with this step is up to
+  // 0.1 km out.
   function sink() {
     while (now < points.length - 2 && points[now + 1].t <= t) now++;
     const rho = density(now, h);
