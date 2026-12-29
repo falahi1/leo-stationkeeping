@@ -33,6 +33,11 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+# Above the password gate, so that everybody sees it
+st.info("This is an earlier version. The new one is "
+        "**[OrbitKeeper](https://falahi1.github.io/leo-stationkeeping/)**, "
+        "which needs no password.")
+
 # ---------------------------------------------------------------------------
 # Password gate (active only when APP_PASSWORD secret is set)
 # ---------------------------------------------------------------------------
@@ -757,7 +762,7 @@ section[data-testid="stSidebar"]          { display: none !important; }
 
 /* ── Tighten page padding for more usable vertical space ── */
 .block-container {
-    padding-top: 1.5rem !important;
+    padding-top: 4.5rem !important;     /* clear of the 60 px top bar */
     padding-bottom: 1rem !important;
     max-width: 100% !important;
 }
