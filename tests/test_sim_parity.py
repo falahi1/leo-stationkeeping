@@ -1,7 +1,8 @@
 """The page's simulator (site/js/sim.js) against the Python model, on the page's real data.
 
 The Python side is built from decay.sink, a different integrator (LSODA), and from orbit.burns and
-orbit.propellant_kg.  Its air density comes from propagator.py, the page's from the fixture.
+orbit.propellant_kg.  Both read the density in site/tests/air.json, each with its own code;
+test_build.py checks that file against NRLMSISE-00's table.
 Run from the repo root: python -m pytest tests"""
 
 import json
@@ -18,13 +19,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import decay, orbit
-from orbitkeeper.sun import Sun
+from orbitkeeper import air, decay, orbit
 
 FIXTURE = json.loads((ROOT / "site/tests/sim.json").read_text(encoding="utf-8"))
 SATELLITES = FIXTURE["satellites"]
-SUN = Sun(tuple(map(np.array, (FIXTURE["sun"]["observed"]["t"], FIXTURE["sun"]["observed"]["f107"]))),
-          {"mid": tuple(map(np.array, (FIXTURE["sun"]["forecast"]["t"], FIXTURE["sun"]["forecast"]["mid"])))})
+AIR_JSON = (ROOT / "site/tests/air.json").read_text(encoding="utf-8")
 ISP_S = 220
 FUEL_SHARE = 3 / 41.5       # assumed: 3 kg in a 41.5 kg NUSAT, the same share in the others
 HEIGHT_KM, MISS_KM, DAY = 0.1, 0.05, 0.1       # how closely the two must agree
@@ -50,16 +49,29 @@ def ask_page(calls):
         pytest.skip("needs Node.js to run the page's simulator")
     reply = subprocess.run(
         [node, "--input-type=module", "-e", SCRIPT, (ROOT / "site/js/sim.js").as_uri()],
-        input=json.dumps({"sun": FIXTURE["sun"], "calls": calls}), capture_output=True, text=True,
+        input=json.dumps({"sun": {**FIXTURE["sun"], "air": json.loads(AIR_JSON)}, "calls": calls}),
+        capture_output=True, text=True,
         encoding="utf-8", timeout=60)
     assert reply.returncode == 0, reply.stderr
     return json.loads(reply.stdout)
+
+
+@cache
+def density(inclination):
+    """The packed table, unpacked by numpy and read by air.py."""
+    a = json.loads(AIR_JSON)
+    past_t, future_t, count = np.array(a["observed_t"]), np.array(a["forecast_t"]), a["heights"][2]
+    grid = np.array(a["rows"]).reshape(len(a["inclinations"]), -1, count).cumsum(axis=2).cumsum(axis=1)
+    ln = grid[-1] * a["step"] + np.concatenate([grid[:-1] * a["offset_step"], 0 * grid[-1:]])
+    past, future = np.split(ln, [past_t.size], axis=1)
+    return air.Table(past_t, past, future_t, {"mid": future}).at(inclination)
 
 
 def options(satellite, kind):
     """A run over the tracked days: the real lifts, or the satellite's own median lift as the rule."""
     (start, start_km), (end, _) = satellite["first"], satellite["last"]
     chosen = {"startDay": start, "endDay": end, "startKm": start_km, "dragM2Kg": satellite["B"],
+              "inclinationDeg": satellite["inclination"],
               "massKg": satellite["mass_kg"], "fuelKg": satellite["mass_kg"] * FUEL_SHARE,
               "ispS": ISP_S, "beyondKm": 25 if kind == "bi-elliptic" else None}
     if kind == "rules":
@@ -68,33 +80,33 @@ def options(satellite, kind):
     return chosen | {"lifts": satellite["lifts"]}
 
 
-def f107(t):
-    return SUN.observed(t) if t <= SUN.past[0][-1] else SUN.forecast(t, "mid")
-
-
 @cache       # a bi-elliptic run sinks exactly like the real one until its fuel is gone
-def sink(h, t, end, B, stop_km):
+def sink(h, t, end, B, inclination, stop_km):
     """Day and height on reaching stop_km, or at the end."""
+    table = density(inclination)
+
+    def rho(t, h_km):
+        return table.observed(t, h_km) if t <= table.past_t[-1] else table.forecast(t, h_km, "mid")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(decay, "STOP_KM", stop_km)
-        days, heights = decay.sink(h, t, end - t, B, f107)
+        days, heights = decay.sink(h, t, end - t, B, None, rho)
     return float(days[-1]), float(heights[-1])
 
 
 def python_run(o):
     """The same run from the Python model: last day and height, misses, lifts, push and fuel left."""
     t, h, end, mass, fuel = (o[key] for key in ("startDay", "startKm", "endDay", "massKg", "fuelKg"))
-    B, real = o["dragM2Kg"], [lift[:3] for lift in o.get("lifts", [])]
+    B, tilt, real = o["dragM2Kg"], o["inclinationDeg"], [lift[:3] for lift in o.get("lifts", [])]
     misses, pushes, has_fuel = [], [], True
 
     while has_fuel:
         if real:
             day, h1, h2 = real.pop(0)
-            t, h = sink(h, t, day, B, 160)
+            t, h = sink(h, t, day, B, tilt, 160)
             misses.append(h - h1)
         else:
             lowest = o.get("lowestKm", 160)
-            t, h = sink(h, t, end, B, lowest)
+            t, h = sink(h, t, end, B, tilt, lowest)
             if h > lowest + 1e-6 or lowest == 160:
                 break               # it reached the end, or came down
             h1, h2 = h, h + o["raiseKm"]
@@ -105,7 +117,7 @@ def python_run(o):
             mass, fuel, h = mass - used, fuel - used, h2
             pushes.append(push)
     else:
-        t, h = sink(h, t, end, B, 160)      # no fuel: nothing holds it up
+        t, h = sink(h, t, end, B, tilt, 160)      # no fuel: nothing holds it up
     return {"t": t, "h": h, "misses": misses, "lifts": len(pushes), "push": sum(pushes), "fuel": fuel}
 
 

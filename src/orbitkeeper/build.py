@@ -18,6 +18,7 @@ forecasts.json    height_km at day t, drop_km_month (tracked), and then either
                   short_since says what the tracking starts after: "lift", "gap" or, for a
                   new satellite, "start".
 sun.json          F10.7, measured and forecast, and the density table (see _sun_json)
+air.json          the air's density under the measured Sun and the middle forecast (see _air_json)
 check.json        the model against tracking, two ways (see _along_track and _look_ahead).  compare
                   has the summaries of the second for two other air densities: the older model
                   (Vallado's table scaled with F10.7), and MSIS with the trailing 81-day mean
@@ -25,6 +26,7 @@ far.json          where James Webb and the Moon are (see far.py)
 """
 
 import argparse
+import gzip
 import json
 import math
 import os
@@ -63,6 +65,8 @@ NEW_DAYS = 250          # a history must begin this soon after launch, or after 
                         # Of the 253, the slowest was first tracked 220 days after launch
 THIN_KM = 0.05, 0.1, 0.2, 0.4, 0.8      # height error allowed by thinning: the first that fits
 MAX_HEIGHTS_BYTES = 19_500              # the limit is 20 kB
+MAX_AIR_BYTES = 150_000                 # gzipped, as the page is sent
+LN_STEP, OFFSET_LN_STEP = 0.002, 0.003  # ln(density) in air.json is rounded to these: 0.25% at most in all
 MONTH_DAYS = 30.44                      # as in the sketch
 MIN_CHECK_DAYS = 150                    # as in the sketch's along-track test
 AHEAD_DAYS = 90, 180, 365
@@ -136,6 +140,9 @@ def build(data, out, now=None, session=None, workers=None) -> str:
              "far": far.load(data)}
     for name, content in files.items():
         store.write_text(new / f"{name}.json", _dumps(content))
+    air_text = _dumps(_air_json(table))
+    _report_air(air_text)
+    store.write_text(new / "air.json", air_text)
     _swap(new, out)
 
     reasons = [f.get("reason", "forecast") for f in forecasts.values()]
@@ -266,6 +273,31 @@ def _sun_json(f107):
             "floor": sun.FLOOR,
             "density": {"mean_radius_km": propagator.RE_MEAN / 1000, "f107_ref": F107_REF,
                         "table": propagator._ATM.tolist(), "sun_scaling": SUN_SCALING}}
+
+
+def _air_json(table):
+    """NRLMSISE-00's mean density round an orbit, for site/js/air.js.  See air.py.
+
+    observed_t and forecast_t are the days, heights is [first, step, count] in km.  rows has whole
+    numbers, by inclination, then day, then height.  The last inclination has ln(density in kg/m3) in
+    units of step, the others how much theirs differs from it in units of offset_step.  Then, to make
+    it smaller, each day is less the day before and each height less the one below.
+    forecast_t starts on the last measured day.
+    """
+    ahead = table.future_t >= table.past_t[-1]
+    grid = np.concatenate([table.past, table.future["mid"][:, ahead]], axis=1)
+    whole = np.round(np.concatenate([(grid[:-1] - grid[-1]) / OFFSET_LN_STEP, grid[-1:] / LN_STEP])).astype(int)
+    rows = np.diff(np.diff(whole, axis=1, prepend=0), axis=2, prepend=0)
+    first, step_km = air.HEIGHTS_KM[0], air.HEIGHTS_KM[1] - air.HEIGHTS_KM[0]
+    return {"inclinations": list(air.INCLINATIONS), "heights": [first, step_km, air.HEIGHTS_KM.size],
+            "observed_t": table.past_t.tolist(), "forecast_t": table.future_t[ahead].tolist(),
+            "step": LN_STEP, "offset_step": OFFSET_LN_STEP, "rows": rows.ravel().tolist()}
+
+
+def _report_air(text):
+    size = len(gzip.compress(text.encode()))
+    if size > MAX_AIR_BYTES:
+        print(f"air.json is too big, {size} bytes gzipped", file=sys.stderr)
 
 
 def _check_json(satellites, studies, catalogue):

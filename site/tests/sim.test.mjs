@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { heightAt } from '../js/heights.js';
 import { burns, runSim } from '../js/sim.js';
 
-const { sun, satellites } = JSON.parse(readFileSync(new URL('./sim.json', import.meta.url), 'utf8'));
+const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const { sun, satellites } = read('./sim.json');
+sun.air = read('./air.json');
 const near = (a, b, limit) => assert.ok(Math.abs(a - b) <= limit, `${a} is not within ${limit} of ${b}`);
 const sum = values => values.reduce((a, b) => a + b, 0);
 const push = run => sum(run.lifts.map(lift => lift[3]));
@@ -20,7 +22,7 @@ const find = name => satellites.find(s => s.name === name);
 
 /** The options for a satellite from its first tracked height to its last, with no lifts. */
 const past = s => ({
-  startDay: s.first[0], endDay: s.last[0], startKm: s.first[1], dragM2Kg: s.B,
+  startDay: s.first[0], endDay: s.last[0], startKm: s.first[1], dragM2Kg: s.B, inclinationDeg: s.inclination,
   massKg: s.mass_kg, fuelKg: FUEL_KG, ispS: ISP_S,
 });
 const fromToday = s => ({ ...past(s), startDay: s.last[0], endDay: s.last[0] + 15 * 365.25, startKm: s.last[1] });

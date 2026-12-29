@@ -4,6 +4,10 @@
 //     da/dt = -B rho sqrt(mu a)       a = 6378.137 km + height
 //
 // B is the drag per kg, Cd A / m.  Days count from 1 January 2026 UTC, heights are in km.
+//
+// rho is NRLMSISE-00's, from air.json.  The older model, Vallado's table scaled with F10.7, is still
+// here to compare with: it is used when sun has no air.
+import { airAt } from './air.js';
 import { EARTH_KM, MU_KM3_S2 } from './geometry.js';
 import { heightAt } from './heights.js';
 
@@ -11,6 +15,7 @@ const G0_M_S2 = 9.80665;
 const DOWN_KM = 160;            // under two days are left from here, so it counts as down
 const STEP_DAYS = 0.25;
 const STEP_KM = 5;              // the most it sinks in one step
+const USUAL_INCLINATION = 97.5; // degrees: 244 of the 253 satellites with a history are at 97 to 99
 const MAX_LIFTS = 100_000;      // so that no settings can hang the page
 const POINT_KM = 0.25;          // a new point for the chart after this much sinking,
 const POINT_DAYS = 7;           // or this long
@@ -36,13 +41,15 @@ export function burns(h1Km, h2Km, beyondKm = null) {
 const speed = (r, a) => Math.sqrt(MU_KM3_S2 * (2 / r - 1 / a));
 
 /**
- * Runs a satellite from startDay to endDay.  sun is sun.json.  The Sun is as measured up to the last
- * measured day, then as in the middle forecast.  A run never goes past the end of that forecast.
+ * Runs a satellite from startDay to endDay.  sun is sun.json, with air.json as sun.air.  The Sun is as
+ * measured up to the last measured day, then as in the middle forecast.  A run never goes past the end
+ * of that forecast.
  *
  * Options
  *   startDay, endDay   days.  startDay can't be before the first measured day, nor endDay before startDay
  *   startKm            height at the start
  *   dragM2Kg           B, m²/kg
+ *   inclinationDeg     of the orbit, 97.5 if left out.  The older model has no use for it
  *   massKg             mass at the start, with its fuel
  *   fuelKg             fuel at the start, less than massKg.  Infinity never runs out
  *   ispS               specific impulse, s
@@ -70,12 +77,13 @@ const speed = (r, a) => Math.sqrt(MU_KM3_S2 * (2 / r - 1 / a));
  */
 export function runSim(options, sun, stepDays = STEP_DAYS) {
   check(options, sun);
-  const { startDay, endDay, startKm, dragM2Kg, ispS, beyondKm = null, lifts = null, lowestKm = 0, raiseKm } = options;
-  const layers = airLayers(sun.density), sunPoints = sunTable(sun);
+  const { startDay, endDay, startKm, dragM2Kg, inclinationDeg = USUAL_INCLINATION, ispS, beyondKm = null,
+    lifts = null, lowestKm = 0, raiseKm } = options;
+  const { points, density, floorBelow } = sun.air ? airAt(sun.air, inclinationDeg) : olderAir(sun);
   const end = Math.min(endDay, sun.forecast.end);
   const run = { t: [], h: [], fuel: [], massKg: options.massKg, lifts: [], misses: [], fuelOut: null, down: null };
   let t = startDay, h = startKm, fuel = options.fuelKg;
-  let sunNow = 0;               // the Sun point at or before t
+  let now = 0;                  // the air's point at or before t
   let next = 0, from = startKm; // the next real lift, and the height after the last one
 
   const addPoint = () => {
@@ -105,23 +113,18 @@ export function runSim(options, sun, stepDays = STEP_DAYS) {
     addPoint();
   }
 
-  // One step.  The rate bends at every Sun point and jumps at the edges of the air's layers, so a step
-  // stops at both.  It also needs a fourth-order method: F10.7 went from 223 to 401 and back within
+  // One step.  The rate bends at every point of the air and at the edges of its layers, where the older
+  // model's jumps, so a step stops at both.  It also needs a fourth-order method: F10.7 went from 223 to 401 and back within
   // two days in July 2024, and there the midpoint rule with this step is up to 0.1 km out.
   function sink() {
-    while (sunPoints[sunNow + 1].t <= t) sunNow++;
-    const a = sunPoints[sunNow], b = sunPoints[sunNow + 1], slope = (b.f107 - a.f107) / (b.t - a.t);
-    const layer = layers.findLast(({ bottom }) => bottom < h);
-    const rate = (day, km) => {         // km a day
-      const f107 = Math.max(a.least, a.f107 + slope * (day - a.t));
-      const density = layer.rho * Math.exp((layer.base - km) / layer.scale + layer.beta * (f107 - sun.density.f107_ref));
-      return -dragM2Kg * density * Math.sqrt(MU_KM3_S2 * 1e9 * (EARTH_KM + km) * 1e3) * 86.4;
-    };
+    while (now < points.length - 2 && points[now + 1].t <= t) now++;
+    const rho = density(now, h);
+    const rate = (day, km) => -dragM2Kg * rho(day, km) * Math.sqrt(MU_KM3_S2 * 1e9 * (EARTH_KM + km) * 1e3) * 86.4;     // km a day
 
     const lifting = run.fuelOut === null;
     const nextLift = lifting && lifts?.[next] ? lifts[next][0] : Infinity;
-    const day = Math.min(t + stepDays, b.t, end, nextLift);
-    const floor = Math.max(layer.bottom, DOWN_KM, h - STEP_KM, lifting && !lifts ? lowestKm : 0);
+    const day = Math.min(t + stepDays, points[now + 1].t, end, nextLift);
+    const floor = Math.max(floorBelow(h), DOWN_KM, h - STEP_KM, lifting && !lifts ? lowestKm : 0);
     const km = rungeKutta(rate, t, h, day - t);
     if (km > floor) {
       t = day;
@@ -152,6 +155,20 @@ function rungeKutta(f, x, y, dx) {
   return y + dx * (k1 + 2 * k2 + 2 * k3 + k4) / 6;
 }
 
+/** The older model, in the form airAt() gives, but density(i, h) is for the layer just under the height h. */
+function olderAir(sun) {
+  const layers = airLayers(sun.density), points = sunTable(sun);
+  const under = h => layers.findLast(({ bottom }) => bottom < h);
+  const density = (i, h) => {
+    const a = points[i], b = points[i + 1], slope = (b.f107 - a.f107) / (b.t - a.t), layer = under(h);
+    return (day, km) => {
+      const f107 = Math.max(a.least, a.f107 + slope * (day - a.t));
+      return layer.rho * Math.exp((layer.base - km) / layer.scale + layer.beta * (f107 - sun.density.f107_ref));
+    };
+  };
+  return { points, density, floorBelow: h => under(h).bottom };
+}
+
 /** The density table and its Sun scaling as one list of layers, lowest first, in our heights. */
 function airLayers({ mean_radius_km, table, sun_scaling }) {
   const shift = mean_radius_km - EARTH_KM;      // the table counts from the mean radius
@@ -175,14 +192,15 @@ function sunTable({ observed, forecast, floor }) {
 }
 
 function check(options, sun) {
-  const { startDay, endDay, startKm, dragM2Kg, massKg, fuelKg, ispS, beyondKm = null, lifts = null,
-    lowestKm = 0, raiseKm } = options;
+  const { startDay, endDay, startKm, dragM2Kg, inclinationDeg = USUAL_INCLINATION, massKg, fuelKg, ispS,
+    beyondKm = null, lifts = null, lowestKm = 0, raiseKm } = options;
   const isPositive = value => Number.isFinite(value) && value > 0;
   const fine = {
     startDay: Number.isFinite(startDay) && startDay >= sun.observed.t[0],
     endDay: Number.isFinite(endDay) && endDay >= startDay,
     startKm: Number.isFinite(startKm),
     dragM2Kg: Number.isFinite(dragM2Kg) && dragM2Kg >= 0,
+    inclinationDeg: Number.isFinite(inclinationDeg),
     massKg: isPositive(massKg),
     fuelKg: fuelKg >= 0 && (fuelKg < massKg || fuelKg === Infinity),
     ispS: isPositive(ispS),

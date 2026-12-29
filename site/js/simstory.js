@@ -2,11 +2,12 @@
 import { count, duration, fuelText, kmTo, longMonth, massText, monthYear, plural, pushText, shortDate, yearOf } from './format.js';
 import { called, hasNoEngine, median } from './satellites.js';
 import { burns } from './sim.js';
-import { REAL_LIFTS, tankOf } from './simcase.js';
+import { OWN_INCLINATION, REAL_LIFTS, tankOf } from './simcase.js';
 
 const YEARS_FROM_DAYS = 1200;           // later than this, only the year is given
 const OLD_DAYS = 7;
 const LONG_GAP_DAYS = 60;
+const FUTURE_AP = 11;                   // as in src/orbitkeeper/air.py
 const SPENT_SHARE = 0.02;               // of the fuel at the start: with less than this left, it is called gone
 
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -181,13 +182,13 @@ export function simLabels({ settings, run, real, future, more }) {
   if (future) labels.push(['Simulated', `Your run. It uses ${predicted}, and the real time to come down could be anywhere from a third to twice as long.`]);
   else labels.push(['Simulated', `${real ? 'Model height' : 'Your run'}, using ${measured}.${more ? ` After that it uses ${predicted}, so the years are rough.` : ''}`]);
   if (run.lifts.length || (more ?? settings).lifts.length) labels.push(['Calculated', `${more ? 'Fuel left' : 'Push and fuel used'}, from the heights of each lift.`]);
-  labels.push(['Assumed', assumedText(settings)]);
+  labels.push(['Assumed', `${assumedText(settings)}${future || more ? ` In the forecast, magnetic activity (Ap) stays at ${FUTURE_AP}.` : ''}`]);
   return labels;
 }
 
 function assumedText(settings) {
   const { sat, startDay, lifts, when, history } = settings;
-  if (!sat) return 'The mass, area, height, fuel and engine: change them as you like.';
+  if (!sat) return `The mass, area, height, fuel and engine: change them as you like. Its orbit is tilted ${OWN_INCLINATION}° to the equator, like most satellites here.`;
   const { values, base } = settings, changed = Object.keys(base).some(key => values[key] !== base[key]) ? ' And the numbers you changed.' : '';
   const { massKg, fuelKg, ispS, massFrom, fuelFrom } = tankOf(sat), kind = `${/^[aeiou]/i.test(sat.family) ? 'an' : 'a'} ${sat.family}`;
   if (fuelFrom === 'refilled') return `${fuelText(fuelKg)} of fuel, and an engine with a specific impulse of ${ispS} s. Visiting ships refill the fuel, so it has no fixed amount.${changed}`;

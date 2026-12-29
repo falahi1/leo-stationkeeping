@@ -5,12 +5,14 @@ import { ISS, LOW, HIGH } from '../js/satellites.js';
 import { allowed, canCarryOn, canUseRealLifts, carryOn, isEdited, ownSettings, resetText, runnable, settingsFor, simulate, tankOf, whyNoRealLifts, whyNot } from '../js/simcase.js';
 import { engineNote, nowName, simLabels, simStory, startText } from '../js/simstory.js';
 
-const { sun, satellites } = JSON.parse(readFileSync(new URL('./sim.json', import.meta.url), 'utf8'));
+const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const { sun, satellites } = read('./sim.json');
+sun.air = read('./air.json');
 const near = (a, b, limit) => assert.ok(Math.abs(a - b) <= limit, `${a} is not within ${limit} of ${b}`);
 
 // The fixture has only the ends of each history, which is all the runs need.
 const stored = satellites.find(s => s.name === 'NUSAT-26');
-const n26 = { id: '52184', name: 'NUSAT-26', family: 'ÑuSat', group: LOW, mass_kg: 41.5, dry_mass_kg: 38.5, lifts: 10, lifts_12_months: 0 };
+const n26 = { id: '52184', name: 'NUSAT-26', family: 'ÑuSat', group: LOW, inclination: stored.inclination, mass_kg: 41.5, dry_mass_kg: 38.5, lifts: 10, lifts_12_months: 0 };
 const history = { t: [stored.first[0], stored.last[0]], h: [stored.first[1], stored.last[1]], lifts: stored.lifts };
 const forecast = { t: stored.last[0], height_km: stored.last[1], B: stored.B, early: 450, mid: 710, late: 1290 };
 const past = settingsFor(n26, { history, forecast, sun }), now = settingsFor(n26, { history, forecast, sun, when: 'now' });
@@ -144,6 +146,21 @@ test('one launched in 2026: its own first year, and nothing about years it did n
   assert.equal(row(result, 'Lifts')[0], 'None seen');
   const late = simulate(settingsFor(sat, { history: young, forecast: f, sun, when: 'now' }), sun);
   assert.match(clean(late), /\|/);
+});
+
+test('each flies at its own inclination, and your own at a stated one', () => {
+  const tilted = inclination => simulate({ ...past, sat: { ...n26, inclination } }, sun).run.h.at(-1);
+  assert.ok(Math.abs(tilted(28.5) - tilted(97.5)) > 0.5);
+  assert.equal(tilted(97.5), tilted(99));               // the end of the table is held
+  assert.match(clean(simulate(ownSettings({ sun }), sun)), /Its orbit is tilted 97\.5° to the equator, like most satellites here\./);
+});
+
+test('the assumed magnetic activity is said wherever the forecast is used', () => {
+  const said = /magnetic activity \(Ap\) stays at 11/;
+  assert.match(clean(simulate(now, sun)), said);
+  assert.match(clean(simulate(ownSettings({ sun, when: 'now' }), sun)), said);
+  assert.match(clean(carryOn(simulate(past, sun), sun)), said);
+  assert.doesNotMatch(clean(simulate(past, sun)), said);
 });
 
 test('build your own is never beside tracking', () => {

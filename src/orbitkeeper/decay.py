@@ -24,6 +24,8 @@ STOP_KM = 160           # from the sketch: by this model, under two days are lef
 RTOL, ATOL_M = 1e-8, 0.01   # about 0.08 m of a.  1e-6 is 7 m, too coarse for a drop of 300 m
 MAX_STEP_DAYS = 10          # only a cap: the tolerances set the accuracy.  Halving it moves
                             # NUSAT-26's dates by under 0.1 day
+STORM_STEP_DAYS = 0.5       # the same with NRLMSISE-00, whose density can double for a day in a solar
+                            # storm.  Longer steps can miss one altogether
 
 # The drag fit.  Our choices, from the sketch unless noted.
 WINDOW_DAYS = 60        # tracking used
@@ -62,7 +64,7 @@ def sink(h_km, t0, days, B, f107, rho=None) -> tuple[np.ndarray, np.ndarray]:
     stop.terminal = True
 
     path = solve_ivp(rate_m_day, (t0, t0 + days), [h_km * 1000 + R_EARTH_M], method="LSODA",
-                     events=stop, rtol=RTOL, atol=ATOL_M, max_step=MAX_STEP_DAYS)
+                     events=stop, rtol=RTOL, atol=ATOL_M, max_step=STORM_STEP_DAYS if rho else MAX_STEP_DAYS)
     if path.status < 0:
         raise RuntimeError(path.message)
     return path.t, (path.y[0] - R_EARTH_M) / 1000

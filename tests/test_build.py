@@ -133,7 +133,7 @@ def site(tmp_path_factory):
 
 def test_every_file_is_plain_json_and_small(site):
     names = {p.name for p in site.iterdir()}
-    assert names == {"satellites.json", "forecasts.json", "sun.json", "check.json", "far.json", "heights"}
+    assert names == {"satellites.json", "forecasts.json", "sun.json", "air.json", "check.json", "far.json", "heights"}
     assert sum(p.stat().st_size for p in site.glob("*.json")) < 1_000_000
     for path in site.rglob("*.json"):
         read(path)                                          # no NaN or infinity
@@ -597,6 +597,35 @@ def test_sun_json_gives_the_same_sun_as_python(site):
     assert s["forecast"]["end"] == SUN.end
 
 
+# --- air.json ---
+
+def test_air_json_gives_the_same_density_as_python(site):
+    a, table = read(site / "air.json"), air.table(SUN)
+    first, step_km, count = a["heights"]
+    assert (first + step_km * np.arange(count) == air.HEIGHTS_KM).all()
+    assert a["inclinations"] == list(air.INCLINATIONS)
+    assert a["observed_t"] == table.past_t.tolist()
+    assert a["forecast_t"][0] == a["observed_t"][-1] and a["forecast_t"][-1] >= SUN.end
+
+    # What the page will do: add up along the heights, then the days, then add the last inclination.
+    days = len(a["observed_t"]) + len(a["forecast_t"])
+    grid = np.array(a["rows"]).reshape(len(a["inclinations"]), days, count).cumsum(axis=2).cumsum(axis=1)
+    ln = grid[-1] * a["step"] + np.concatenate([grid[:-1] * a["offset_step"], 0 * grid[-1:]])
+    past, future = np.split(ln, [len(a["observed_t"])], axis=1)
+    # Half a step each: 0.1% of the density at 97.5 degrees, and 0.25% at the others.
+    for ours, exact in ((past, table.past), (future, table.future["mid"][:, -future.shape[1]:])):
+        assert ours[-1] == pytest.approx(exact[-1], abs=0.00101)
+        assert ours == pytest.approx(exact, abs=0.00251)
+
+
+def test_an_air_json_over_the_limit_is_reported(capsys, monkeypatch):
+    build._report_air("x" * 1000)
+    assert capsys.readouterr().err == ""
+    monkeypatch.setattr(build, "MAX_AIR_BYTES", 10)
+    build._report_air("x" * 1000)
+    assert "air.json" in capsys.readouterr().err
+
+
 # --- strays, heights and reasons ---
 
 def tracked(days=120, B=0.02, h_km=450, t0=240.0, noise_km=0.01):
@@ -804,6 +833,17 @@ def test_look_ahead_uses_only_earlier_tracking(monkeypatch):
     changed = build._look_ahead(t, later, [], SUN)[90]
     assert changed["model_km"] == result[90]["model_km"]
     assert changed["real_km"] == pytest.approx(result[90]["real_km"] + 1, abs=0.02)
+
+
+def test_look_ahead_does_not_step_over_a_storm(monkeypatch):
+    class Storm:                # steady air, but thirty times as dense for a day
+        observed = staticmethod(lambda t, h_km: 1e-12 * (1 + 29 * max(0, 1 - abs(t - 211.7))))
+    t = np.arange(0, 270, 0.3)
+    with monkeypatch.context() as finer:
+        finer.setattr(decay, "STORM_STEP_DAYS", 0.01)
+        h = np.interp(t, *decay.sink(450, 0, 270, 0.02, None, Storm.observed))
+    for r in build._look_ahead(t, h, [], SUN, Storm).values():
+        assert r["model_km"] == pytest.approx(r["real_km"], rel=0.005)
 
 
 def test_look_ahead_skips_a_satellite_lifted_since():

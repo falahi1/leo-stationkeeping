@@ -5,9 +5,11 @@ import { LOW } from '../js/satellites.js';
 import { carryOn, ownSettings, settingsFor, simulate } from '../js/simcase.js';
 import { dateTicks, plot, thin } from '../js/simplot.js';
 
-const { sun, satellites } = JSON.parse(readFileSync(new URL('./sim.json', import.meta.url), 'utf8'));
+const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const { sun, satellites } = read('./sim.json');
+sun.air = read('./air.json');
 const stored = satellites.find(s => s.name === 'NUSAT-26');
-const sat = { id: '52184', name: 'NUSAT-26', family: 'ÑuSat', group: LOW, mass_kg: 41.5, dry_mass_kg: 38.5, lifts: 10 };
+const sat = { id: '52184', name: 'NUSAT-26', family: 'ÑuSat', group: LOW, inclination: stored.inclination, mass_kg: 41.5, dry_mass_kg: 38.5, lifts: 10 };
 const history = { t: [stored.first[0], stored.last[0]], h: [stored.first[1], stored.last[1]], lifts: stored.lifts };
 const forecast = { t: stored.last[0], height_km: stored.last[1], B: stored.B, mid: 710 };
 const settings = when => settingsFor(sat, { history, forecast, sun, when });

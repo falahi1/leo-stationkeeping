@@ -8,6 +8,7 @@ import { runSim } from './sim.js';
 export const OWN = 'own';               // "Build your own" in the list
 export const REAL_LIFTS = 4;            // from this many on, "The real ones" is offered
 
+export const OWN_INCLINATION = 97.5;    // degrees, assumed for "Build your own": most of the satellites are at 97 to 99
 const DRAG_COEFFICIENT = 2.2;           // assumed, to turn drag per kg into an area
 const HYDRAZINE_ISP_S = 220;            // assumed engine
 const FUEL_SHARE = 0.07;                // assumed part of the mass that is fuel, where it isn't known
@@ -142,15 +143,17 @@ function dragOf({ forecast, base, values }) {
   return same ? forecast.B : DRAG_COEFFICIENT * values.areaM2 / values.massKg;
 }
 
+const inclinationOf = sat => sat?.inclination ?? OWN_INCLINATION;
+
 /**
- * Runs the settings.  Gives {settings (a copy), run (see runSim), real, future, edited, noLiftDay, more}.
+ * Runs the settings.  sun is sun.json, with air.json as sun.air.  Gives {settings (a copy), run (see runSim), real, future, edited, noLiftDay, more}.
  * noLiftDay, from today only: the day it would come down with no lifts, or null if it would still be
  * up when the Sun forecast ends.  more is null until carryOn().
  */
 export function simulate(settings, sun) {
   const copy = { ...settings, base: { ...settings.base }, values: { ...settings.values } };
   const { values, startDay, endDay, burns, lifts, lowestKm, raiseKm, beyondKm } = copy;
-  const options = { startDay, endDay, startKm: values.startKm, dragM2Kg: dragOf(copy), massKg: values.massKg,
+  const options = { startDay, endDay, startKm: values.startKm, dragM2Kg: dragOf(copy), inclinationDeg: inclinationOf(copy.sat), massKg: values.massKg,
     fuelKg: allowed('fuelKg', values.fuelKg, values.massKg), ispS: values.ispS };
   const real = burns === 'real', future = copy.when === 'now', edited = isEdited(copy);
   const run = runSim({ ...options, beyondKm, ...real ? { lifts } : { lowestKm, raiseKm } }, sun);
@@ -168,7 +171,7 @@ export const canCarryOn = ({ future, more, run }) => !future && !more && run.fue
 export function carryOn(result, sun) {
   const { settings, run, real } = result;
   const startKm = real ? settings.history.h.at(-1) : run.h.at(-1), lowestKm = real ? startKm : settings.lowestKm;
-  const more = runSim({ startDay: settings.endDay, endDay: sun.forecast.end, startKm, dragM2Kg: dragOf(settings), massKg: run.massKg,
+  const more = runSim({ startDay: settings.endDay, endDay: sun.forecast.end, startKm, dragM2Kg: dragOf(settings), inclinationDeg: inclinationOf(settings.sat), massKg: run.massKg,
     fuelKg: run.fuel.at(-1), ispS: settings.values.ispS, beyondKm: settings.beyondKm, lowestKm, raiseKm: settings.raiseKm }, sun);
   return { ...result, more, holdKm: lowestKm };
 }

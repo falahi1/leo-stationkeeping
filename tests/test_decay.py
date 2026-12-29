@@ -196,6 +196,22 @@ def test_sinking_with_msis_follows_its_density(msis):
     assert 450 - h[-1] == pytest.approx(rate, rel=0.02)
 
 
+class Storm:
+    """Steady air, but ten times as dense for a day."""
+    @staticmethod
+    def observed(t, h_km):
+        return 1e-12 * (1 + 9 * max(0, 1 - abs(t - 331.7)))
+
+
+def test_a_one_day_storm_is_not_stepped_over():
+    t = np.arange(290, 350, 0.3)
+    fall = 0.02 * 1e-12 * math.sqrt(MU_M3_S2 * (450e3 + R_EARTH_M)) * 86.4      # km a day, nearly steady
+    fine = np.linspace(290, 350, 60001)
+    dense = np.array([Storm.observed(x, 450) for x in fine]) / 1e-12
+    h = 450 - fall * np.interp(t, fine, np.r_[0, np.cumsum((dense[1:] + dense[:-1]) / 2 * np.diff(fine))])
+    assert decay.fit_drag(t, h, None, SUN, Storm) == pytest.approx(0.02, rel=0.005)
+
+
 def test_an_msis_forecast_uses_each_case_and_has_converged(msis, monkeypatch):
     days = decay.forecast(420, 360, 0.02, SUN, msis)
     for name, drag, case in (("early", 3, "high"), ("mid", 1, "mid"), ("late", 0.5, "low")):
