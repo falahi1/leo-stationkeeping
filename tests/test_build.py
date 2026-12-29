@@ -15,7 +15,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import build, decay, far, seed, store, sun
+from orbitkeeper import air, build, decay, far, seed, store, sun
 from orbitkeeper.lifts import Lift, find_lifts
 from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M
 from propagator import atm_density
@@ -535,6 +535,27 @@ def test_a_leftover_folder_in_use_gives_a_message(tmp_path, monkeypatch):
     with pytest.raises(build.BuildError, match="in use"):
         build.build(data, out, NOW, Session())
     assert [p.name for p in out.iterdir()] == ["old.json"]
+
+
+def test_a_failing_density_model_keeps_the_old_output(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise ValueError("MSIS gave a density that is not a number")
+    monkeypatch.setattr(air, "table", fail)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "old.json").write_text("{}")
+    with pytest.raises(build.BuildError, match="MSIS"):
+        build.build(small_data(tmp_path / "data"), out, NOW, Session())
+    assert [p.name for p in out.iterdir()] == ["old.json"]
+
+
+def test_every_satellite_is_fitted_at_its_own_inclination(site):
+    table = air.table(SUN)
+    for i, inclination in (("25544", 51.6), (NUSAT26, 97.3)):
+        assert float(orbit(i)["INCLINATION"]) == pytest.approx(inclination, abs=0.1)
+        t, h, found = build._shown(*store.load(FIXTURES, i))
+        B = decay.fit_drag(t, h, found[-1].t, SUN, table.at(float(orbit(i)["INCLINATION"])))
+        assert read(site / "forecasts.json")[i]["B"] == pytest.approx(B, rel=1e-3)
 
 
 def test_no_sun_data_stops_with_a_message(tmp_path, monkeypatch, capsys):

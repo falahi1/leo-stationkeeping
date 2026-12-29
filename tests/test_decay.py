@@ -15,7 +15,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import decay, store
+from orbitkeeper import air, decay, store
 from orbitkeeper import sun as sun_module
 from orbitkeeper.lifts import find_lifts
 from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M
@@ -172,6 +172,39 @@ def test_still_up_when_the_sun_table_ends_is_none():
     assert days["early"] < SUN.end - 360 and days["late"] is None
 
 
+# --- the same with NRLMSISE-00 in place of the old density ---
+
+@pytest.fixture(scope="module")
+def msis():
+    return air.table(SUN).at(97.5)
+
+
+@pytest.mark.parametrize("B", [0.005, 0.02, 0.07])
+def test_known_drag_comes_back_with_msis(msis, B):
+    t = np.arange(290, 350, 0.3)
+    h = np.interp(t, *decay.sink(450, 290.0, 60, B, None, msis.observed))
+    assert decay.fit_drag(t, h, None, SUN, msis) == pytest.approx(B, rel=0.01)
+    old = decay.fit_drag(t, h, None, SUN)               # and it is not the old model that did it
+    assert not isinstance(old, str) and old != pytest.approx(B, rel=0.02)
+
+
+def test_sinking_with_msis_follows_its_density(msis):
+    _, h = decay.sink(450, 340, 1, 0.02, None, msis.observed)
+    a_m = 450e3 + R_EARTH_M
+    mean = np.mean([msis.observed(t, 450) for t in np.linspace(340, 341, 101)])
+    rate = 0.02 * mean * math.sqrt(MU_M3_S2 * a_m) * 86.4                           # km a day
+    assert 450 - h[-1] == pytest.approx(rate, rel=0.02)
+
+
+def test_an_msis_forecast_uses_each_case_and_has_converged(msis, monkeypatch):
+    days = decay.forecast(420, 360, 0.02, SUN, msis)
+    for name, drag, case in (("early", 3, "high"), ("mid", 1, "mid"), ("late", 0.5, "low")):
+        t, _ = decay.sink(420, 360, SUN.end - 360, 0.02 * drag, None, lambda t, h: msis.forecast(t, h, case))
+        assert days[name] == pytest.approx(t[-1] - 360, abs=0.01)
+    monkeypatch.setattr(decay, "MAX_STEP_DAYS", decay.MAX_STEP_DAYS / 2)
+    assert decay.forecast(420, 360, 0.02, SUN, msis)["mid"] == pytest.approx(days["mid"], abs=1)
+
+
 # --- Sun activity ---
 
 def test_observed_sun_holds_the_last_measured_value():
@@ -252,6 +285,17 @@ def test_a_failed_download_keeps_the_old_file(tmp_path, bad):
     session = Session()                                     # only the failed file is asked for again
     assert sun_module.fetch(tmp_path, session, later + timedelta(hours=6)) == []
     assert session.asked == ["SW-Last5Years.csv"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda text: text.replace("AP_AVG", "AP_MEAN"),                     # a column renamed
+    lambda text: "\n".join([text.splitlines()[0]] + [                   # or emptied
+        ",".join([*row.split(",")[:3], "", "", row.split(",")[-1]]) for row in text.splitlines()[1:]])])
+def test_a_file_without_what_msis_needs_is_refused(tmp_path, change):
+    sun_module.fetch(tmp_path, Session(), NOW)
+    session = Session(SW_Last5Years=Reply(change(FILES["SW-Last5Years.csv"])))
+    assert len(sun_module.fetch(tmp_path, session, NOW + timedelta(days=2))) == 1
+    assert (tmp_path / "sun" / "SW-Last5Years.csv").read_text() == FILES["SW-Last5Years.csv"]
 
 
 @pytest.mark.parametrize("bad", ["{}", "[]", "[1]", '[{"time-tag": "2026-06"}]', "<html>"])

@@ -5,7 +5,11 @@ Circular orbit of semi-major axis a, slowed only by air drag:
     da/dt = -B rho sqrt(mu a)       m2/kg * kg/m3 * sqrt(m3/s2 * m) = m/s
 
 B = Cd A / m is the drag per kg (m2/kg) and rho the air density, which depends on height
-and Sun activity.  Assumes B stays constant, no engine use and no solar storms.
+and Sun activity.  Assumes B stays constant and no engine use.
+
+The density is NRLMSISE-00's where a function is given density, an air.Air for the satellite's
+inclination.  Without it, it is the older model in propagator.py, kept to compare with: Vallado's
+table scaled with F10.7.
 Times are in days since 1 January 2026 UTC, heights are a - 6378.137 km.
 """
 
@@ -37,19 +41,21 @@ NEAR_DAYS = 45          # NEAR applies below this.  Back-tests a month ahead gav
                         # the predicted time, widened by us to 0.7 to 1.5
 
 
-def sink(h_km, t0, days, B, f107) -> tuple[np.ndarray, np.ndarray]:
+def sink(h_km, t0, days, B, f107, rho=None) -> tuple[np.ndarray, np.ndarray]:
     """Times and heights from h_km at t0, for this many days or until 160 km.
 
-    f107 is a function of time.  Between the times returned, up to 10 days apart, the
-    path is curved.
+    rho(t, h_km) gives the density in kg/m3.  Without it, the older model is used with f107,
+    a function of time.  Between the times returned, up to 10 days apart, the path is curved.
     """
     if h_km <= STOP_KM:
         return np.array([t0]), np.array([h_km])
 
     def rate_m_day(t, a_m):
-        # The density table counts height from the mean radius.
-        rho = atm_density(a_m[0] - RE_MEAN, float(f107(t)))
-        return [-B * rho * np.sqrt(MU_M3_S2 * a_m[0]) * 86400]
+        if rho:
+            kg_m3 = rho(t, (a_m[0] - R_EARTH_M) / 1000)
+        else:                           # the older table counts height from the mean radius
+            kg_m3 = atm_density(a_m[0] - RE_MEAN, float(f107(t)))
+        return [-B * kg_m3 * np.sqrt(MU_M3_S2 * a_m[0]) * 86400]
 
     def stop(t, a_m):
         return a_m[0] - R_EARTH_M - STOP_KM * 1000
@@ -62,7 +68,7 @@ def sink(h_km, t0, days, B, f107) -> tuple[np.ndarray, np.ndarray]:
     return path.t, (path.y[0] - R_EARTH_M) / 1000
 
 
-def fit_drag(t, h, last_lift, sun) -> float | str:
+def fit_drag(t, h, last_lift, sun, density=None) -> float | str:
     """Drag per kg (m2/kg) from the last 60 days of tracking, or the reason there is none.
 
     last_lift is the day of the last lift, or None.  The reasons:
@@ -86,7 +92,8 @@ def fit_drag(t, h, last_lift, sun) -> float | str:
         return "steady"
 
     def too_high_km(log_B):
-        return sink(h1, t1, t2 - t1, np.exp(log_B), sun.observed)[1][-1] - h2
+        return sink(h1, t1, t2 - t1, np.exp(log_B), sun.observed, rho)[1][-1] - h2
+    rho = density and density.observed
     least, most = np.log(B_RANGE)
     if too_high_km(least) <= 0:
         return "steady"
@@ -95,7 +102,7 @@ def fit_drag(t, h, last_lift, sun) -> float | str:
     return float(np.exp(brentq(too_high_km, least, most, xtol=1e-4)))
 
 
-def forecast(h_km, t0, B, sun) -> dict:
+def forecast(h_km, t0, B, sun, density=None) -> dict:
     """Days from t0 until it comes down: "early", "mid" (the best guess) and "late".
 
     None means still up when the Sun table ends (sun.end, some 15 years ahead).  The
@@ -104,7 +111,8 @@ def forecast(h_km, t0, B, sun) -> dict:
     limit = sun.end - t0
 
     def days_left(drag, case):
-        t, _ = sink(h_km, t0, limit, B * drag, lambda t: sun.forecast(t, case))
+        rho = density and (lambda t, h_km: density.forecast(t, h_km, case))
+        t, _ = sink(h_km, t0, limit, B * drag, lambda t: sun.forecast(t, case), rho)
         days = float(t[-1] - t0)
         return days if days < limit else None
 

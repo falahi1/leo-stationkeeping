@@ -140,14 +140,17 @@ def _parse_celestrak(text):
             if r["F10.7_DATA_TYPE"] in MEASURED]
     later = [(_mid_month(r["DATE"]), r["F10.7_OBS"]) for r in rows if r["F10.7_DATA_TYPE"] == "PRM"]
     t, f107 = _curve(later)
+    _daily(text, _curve(past))          # raises if a column is gone or empty
     return _curve(past), {case: (t, f107 * factor) for case, (_, factor) in CASES.items()}
 
 
 def _daily(text, past):
     """The columns in DAILY, and F10.7 of the day before, for each measured day."""
     rows = [r for r in csv.DictReader(text.splitlines()) if r["F10.7_OBS"] and r["F10.7_DATA_TYPE"] in MEASURED]
-    return {**{name: np.array([float(r[column] or "nan") for r in rows]) for name, column in DAILY.items()},
-            "previous": np.interp(past[0] - 1, *past)}
+    daily = {name: np.array([float(r[column] or "nan") for r in rows]) for name, column in DAILY.items()}
+    if not all(np.isfinite(x).any() for x in daily.values()):
+        raise ValueError("a column of the Sun's daily activity is empty")
+    return {**daily, "previous": np.interp(past[0] - 1, *past)}
 
 
 def _parse_noaa(text):
