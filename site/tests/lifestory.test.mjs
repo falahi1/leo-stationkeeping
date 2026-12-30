@@ -115,6 +115,15 @@ test('the checks, with every number from the file and the weak year said plainly
   assert.match(lookAheadText({ ...check, look_ahead: { 90: summary(5, 4, 1) } }), /4 of 5 satellites after 90 days/);
 });
 
+test('the weak side of the year test is said: few launches, and how the older model did', () => {
+  const year = summary(117, 96, 0.93);
+  Object.assign(year.summary.all, { launches: 18, launches_within_25_percent: 17 });
+  const compare = { 'older model': { 365: { n: 117, within_25_percent: 27 } } };
+  const text = lookAheadText({ ...check, look_ahead: { ...check.look_ahead, 365: year }, compare });
+  assert.match(text, /After a year it was 96 of 117\. They came from only 18 launches, and 17 of those were typically within 25%\./);
+  assert.match(text, /fall 7% too little\. With my older model of the air it was 27 of 117\.$/);
+});
+
 test('without check.json, or with an empty one, that is said instead', () => {
   for (const bad of [null, {}, { along_track: { summary: { all: { n: 0 } } }, look_ahead: {} }]) {
     assert.equal(alongTrackText(bad), null);

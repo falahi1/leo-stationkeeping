@@ -5,12 +5,14 @@ import { ISS, LOW, HIGH } from '../js/satellites.js';
 import { allowed, canCarryOn, canUseRealLifts, carryOn, isEdited, ownSettings, resetText, runnable, settingsFor, simulate, tankOf, whyNoRealLifts, whyNot } from '../js/simcase.js';
 import { engineNote, nowName, simLabels, simStory, startText } from '../js/simstory.js';
 
-const { sun, satellites } = JSON.parse(readFileSync(new URL('./sim.json', import.meta.url), 'utf8'));
+const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'));
+const { sun, satellites } = read('./sim.json');
+sun.air = read('./air.json');
 const near = (a, b, limit) => assert.ok(Math.abs(a - b) <= limit, `${a} is not within ${limit} of ${b}`);
 
 // The fixture has only the ends of each history, which is all the runs need.
 const stored = satellites.find(s => s.name === 'NUSAT-26');
-const n26 = { id: '52184', name: 'NUSAT-26', family: 'ÑuSat', group: LOW, mass_kg: 41.5, dry_mass_kg: 38.5, lifts: 10, lifts_12_months: 0 };
+const n26 = { id: '52184', name: 'NUSAT-26', family: 'ÑuSat', group: LOW, inclination: stored.inclination, mass_kg: 41.5, dry_mass_kg: 38.5, lifts: 10, lifts_12_months: 0 };
 const history = { t: [stored.first[0], stored.last[0]], h: [stored.first[1], stored.last[1]], lifts: stored.lifts };
 const forecast = { t: stored.last[0], height_km: stored.last[1], B: stored.B, early: 450, mid: 710, late: 1290 };
 const past = settingsFor(n26, { history, forecast, sun }), now = settingsFor(n26, { history, forecast, sun, when: 'now' });
@@ -65,11 +67,11 @@ test('fuel stays under the mass whatever is typed', () => {
 
 test('real lifts: how far out my model is', () => {
   const result = simulate(past, sun), { headline, say } = simStory(result);
-  assert.equal(headline, 'My model is typically 1.3 km out');
-  assert.match(say, /Since the last lift it has run 18 months on its own, and it says 420 km\. Tracking says 418 km\.$/);
-  assert.deepEqual(row(result, 'Biggest miss'), ['', '4.2 km']);
+  assert.equal(headline, 'My model is typically 1.5 km out');
+  assert.match(say, /Since the last lift it has run 18 months on its own, and it says 412 km\. Tracking says 418 km\.$/);
+  assert.deepEqual(row(result, 'Biggest miss'), ['', '2.8 km']);
   assert.deepEqual(row(result, 'Push for 10 lifts'), ['', '36 m/s']);
-  assert.deepEqual(row(result, 'Height on 26 Dec 2026'), ['418 km', '420 km']);
+  assert.deepEqual(row(result, 'Height on 26 Dec 2026'), ['418 km', '412 km']);
   assert.match(clean(result), /A full tank in June 2024, and a hydrazine engine\./);
 });
 
@@ -88,18 +90,18 @@ test('real lifts, when the model comes down though the real one is still up', ()
 
 test('my rules beside the real record', () => {
   const result = simulate({ ...past, burns: 'mine', lowestKm: 470, raiseKm: 6.7 }, sun);
-  assert.match(clean(result), /last lifted in June 2025\. Up to then it was lifted 10 times, and your rules made it 9\./);
+  assert.match(clean(result), /last lifted in June 2025\. Up to then it was lifted 10 times, and your rules made it 10\./);
   assert.deepEqual(row(result, 'Lifts')[0], '10');
   const none = simulate({ ...past, burns: 'mine', lowestKm: 300 }, sun);
-  assert.match(clean(none), /^It comes down in Oct 2025 \| The fuel was enough for 41 lifts\. After September 2025 it can't be lifted again/);
+  assert.match(clean(none), /^It comes down in Sept 2025 \| The fuel was enough for 41 lifts\. After September 2025 it can't be lifted again/);
   const dry = simulate({ ...past, burns: 'mine', lowestKm: 470, values: { ...past.values, fuelKg: 0 } }, sun);
-  assert.match(clean(dry), /^It comes down in May 2025 \| After July 2024 it can't be lifted, so it sinks\./);
+  assert.match(clean(dry), /^It comes down in Apr 2025 \| After July 2024 it can't be lifted, so it sinks\./);
 });
 
 test('from today: until the fuel is gone, and beside doing nothing', () => {
   const result = simulate(now, sun), { headline, say } = simStory(result);
   assert.equal(headline, 'Fuel gone in 2033, down in 2034');
-  assert.match(say, /^Keeping NUSAT-26 above 418 km takes \d+ lifts\. The fuel lasts 6½? years, then it sinks for \d+ months\.$/);
+  assert.match(say, /^Keeping NUSAT-26 above 418 km takes \d+ lifts\. The fuel lasts 7 years, then it sinks for \d+ months\.$/);
   assert.deepEqual(row(result, 'Comes down'), ['Dec 2027', '2034']);
   assert.match(clean(result), /The fuel left if its tank was full in June 2024, and a hydrazine engine\./);
 });
@@ -146,6 +148,21 @@ test('one launched in 2026: its own first year, and nothing about years it did n
   assert.match(clean(late), /\|/);
 });
 
+test('each flies at its own inclination, and your own at a stated one', () => {
+  const tilted = inclination => simulate({ ...past, sat: { ...n26, inclination } }, sun).run.h.at(-1);
+  assert.ok(Math.abs(tilted(28.5) - tilted(97.5)) > 0.5);
+  assert.equal(tilted(97.5), tilted(99));               // the end of the table is held
+  assert.match(clean(simulate(ownSettings({ sun }), sun)), /Its orbit is tilted 97\.5° to the equator, like most satellites here\./);
+});
+
+test('the assumed magnetic activity is said wherever the forecast is used', () => {
+  const said = /magnetic activity \(Ap\) stays at 11/;
+  assert.match(clean(simulate(now, sun)), said);
+  assert.match(clean(simulate(ownSettings({ sun, when: 'now' }), sun)), said);
+  assert.match(clean(carryOn(simulate(past, sun), sun)), said);
+  assert.doesNotMatch(clean(simulate(past, sun)), said);
+});
+
 test('build your own is never beside tracking', () => {
   for (const when of ['past', 'now']) {
     const result = simulate(ownSettings({ sun, when }), sun), text = clean(result);
@@ -183,7 +200,7 @@ test('too little fuel to get up to the chosen height is said, and nothing is kep
 test('fuel is called gone only when next to none is left', () => {
   const spent = simulate(now, sun);
   assert.ok(spent.run.fuel.at(-1) < 0.02 * now.values.fuelKg);
-  assert.match(clean(spent), /^Fuel gone in 2033, down in 2034 .* The fuel lasts 6½ years/);
+  assert.match(clean(spent), /^Fuel gone in 2033, down in 2034 .* The fuel lasts 7 years/);
 
   const left = simulate({ ...now, beyondKm: 200 }, sun);
   assert.ok(left.run.fuel.at(-1) > 0.02 * now.values.fuelKg);

@@ -35,9 +35,15 @@ CASES = {"low": ("low_f10.7", 1 - SPREAD), "mid": ("predicted_f10.7", 1.0),
          "high": ("high_f10.7", 1 + SPREAD)}
 
 
+# What air.py needs beside F10.7: CelesTrak's 81-day means and daily Ap.  NaN where not known.
+# Near today the centred mean takes in CelesTrak's own predictions.
+DAILY = {"centred": "F10.7_OBS_CENTER81", "trailing": "F10.7_OBS_LAST81", "ap": "AP_AVG"}
+
+
 class Sun(NamedTuple):
     past: tuple[np.ndarray, np.ndarray]                 # days, F10.7
     months: dict[str, tuple[np.ndarray, np.ndarray]]    # the same, for each case
+    daily: dict[str, np.ndarray] | None = None          # for each day in past, see DAILY and _daily
 
     @property
     def end(self) -> float:
@@ -54,14 +60,14 @@ class Sun(NamedTuple):
 
 
 def load(folder) -> Sun:
-    (past, later), (_, noaa) = [parse((Path(folder) / "sun" / name).read_text(encoding="utf-8"))
-                                for name, (_, parse) in SOURCES.items()]
+    texts = [(Path(folder) / "sun" / name).read_text(encoding="utf-8") for name in SOURCES]
+    (past, later), (_, noaa) = [parse(text) for text, (_, parse) in zip(texts, SOURCES.values())]
     months = {}
     for case in CASES:
         (t, f107), (later_t, later_f107) = noaa[case], later[case]
         new = later_t > t[-1]
         months[case] = np.r_[t, later_t[new]], np.r_[f107, later_f107[new]]
-    return Sun(past, months)
+    return Sun(past, months, _daily(texts[0], past))
 
 
 def fetch(folder, session=None, now=None) -> list[str]:
@@ -122,16 +128,29 @@ def _stored_end(path, parse):
         return None
 
 
+MEASURED = "OBS", "INT"         # F10.7_DATA_TYPE of a day that counts as measured
+
+
 # Both parsers return the measured days, if the file has any, and the months for each case.
 
 def _parse_celestrak(text):
     rows = [r for r in csv.DictReader(text.splitlines()) if r["F10.7_OBS"]]
     # OBS is measured, INT fills a missing day, PRM is a monthly forecast.
     past = [(_day(r["DATE"]) + 0.5, r["F10.7_OBS"]) for r in rows      # placed at noon
-            if r["F10.7_DATA_TYPE"] in ("OBS", "INT")]
+            if r["F10.7_DATA_TYPE"] in MEASURED]
     later = [(_mid_month(r["DATE"]), r["F10.7_OBS"]) for r in rows if r["F10.7_DATA_TYPE"] == "PRM"]
     t, f107 = _curve(later)
+    _daily(text, _curve(past))          # raises if a column is gone or empty
     return _curve(past), {case: (t, f107 * factor) for case, (_, factor) in CASES.items()}
+
+
+def _daily(text, past):
+    """The columns in DAILY, and F10.7 of the day before, for each measured day."""
+    rows = [r for r in csv.DictReader(text.splitlines()) if r["F10.7_OBS"] and r["F10.7_DATA_TYPE"] in MEASURED]
+    daily = {name: np.array([float(r[column] or "nan") for r in rows]) for name, column in DAILY.items()}
+    if not all(np.isfinite(x).any() for x in daily.values()):
+        raise ValueError("a column of the Sun's daily activity is empty")
+    return {**daily, "previous": np.interp(past[0] - 1, *past)}
 
 
 def _parse_noaa(text):

@@ -155,7 +155,10 @@ export function lookAheadText(check) {
   if (year) {
     const weak = year.within_25_percent < year.n / 2, off = Math.round((year.median_ratio - 1) * 100);
     texts.push(`After a year it was ${weak ? 'only ' : ''}${year.within_25_percent} of ${year.n}${weak ? ', which is a weak result' : ''}.`);
+    if (year.launches) texts.push(`They came from only ${year.launches} launches, and ${year.launches_within_25_percent} of those were typically within 25%.`);
     if (Math.abs(off) >= 5) texts.push(`Typically my model made them fall ${Math.abs(off)}% too ${off > 0 ? 'far' : 'little'}.`);
+    const older = check.compare?.['older model']?.[365];
+    if (older?.n) texts.push(`With my older model of the air it was ${older.within_25_percent} of ${older.n}.`);
   }
   return texts.join(' ') || null;
 }

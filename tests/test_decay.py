@@ -15,7 +15,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import decay, store
+from orbitkeeper import air, decay, store
 from orbitkeeper import sun as sun_module
 from orbitkeeper.lifts import find_lifts
 from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M
@@ -135,7 +135,7 @@ def test_nusat26_forecast():
     _, t0, days = drag_and_forecast("52184")
     down = {k: store.ORIGIN + timedelta(days=t0 + d) for k, d in days.items()}
     assert {k: (d.year, d.month) for k, d in down.items()} == {
-        "early": (2027, 4), "mid": (2027, 12), "late": (2029, 7)}
+        "early": (2027, 4), "mid": (2027, 12), "late": (2030, 1)}
 
 
 def test_halving_the_largest_step_hardly_moves_nusat26(monkeypatch):
@@ -161,7 +161,7 @@ def test_just_over_45_days_gets_the_wide_range():
     h_km, t0, B = 321, 360, 0.02
     days = decay.forecast(h_km, t0, B, SUN)
     assert 45 < days["mid"] < 47
-    for name, drag, case in (("early", 3, "high"), ("late", 0.5, "low")):
+    for name, drag, case in (("early", 2.5, "high"), ("late", 1 / 2.3, "low")):
         t, _ = decay.sink(h_km, t0, 1000, B * drag, lambda t: SUN.forecast(t, case))
         assert days[name] == pytest.approx(t[-1] - t0, abs=0.01)
 
@@ -170,6 +170,55 @@ def test_still_up_when_the_sun_table_ends_is_none():
     assert decay.forecast(800, 360, 0.01, SUN) == {"early": None, "mid": None, "late": None}
     days = decay.forecast(575, 360, 0.02, SUN)
     assert days["early"] < SUN.end - 360 and days["late"] is None
+
+
+# --- the same with NRLMSISE-00 in place of the old density ---
+
+@pytest.fixture(scope="module")
+def msis():
+    return air.table(SUN).at(97.5)
+
+
+@pytest.mark.parametrize("B", [0.005, 0.02, 0.07])
+def test_known_drag_comes_back_with_msis(msis, B):
+    t = np.arange(290, 350, 0.3)
+    h = np.interp(t, *decay.sink(450, 290.0, 60, B, None, msis.observed))
+    assert decay.fit_drag(t, h, None, SUN, msis) == pytest.approx(B, rel=0.01)
+    old = decay.fit_drag(t, h, None, SUN)               # and it is not the old model that did it
+    assert not isinstance(old, str) and old != pytest.approx(B, rel=0.02)
+
+
+def test_sinking_with_msis_follows_its_density(msis):
+    _, h = decay.sink(450, 340, 1, 0.02, None, msis.observed)
+    a_m = 450e3 + R_EARTH_M
+    mean = np.mean([msis.observed(t, 450) for t in np.linspace(340, 341, 101)])
+    rate = 0.02 * mean * math.sqrt(MU_M3_S2 * a_m) * 86.4                           # km a day
+    assert 450 - h[-1] == pytest.approx(rate, rel=0.02)
+
+
+class Storm:
+    """Steady air, but ten times as dense for a day."""
+    @staticmethod
+    def observed(t, h_km):
+        return 1e-12 * (1 + 9 * max(0, 1 - abs(t - 331.7)))
+
+
+def test_a_one_day_storm_is_not_stepped_over():
+    t = np.arange(290, 350, 0.3)
+    fall = 0.02 * 1e-12 * math.sqrt(MU_M3_S2 * (450e3 + R_EARTH_M)) * 86.4      # km a day, nearly steady
+    fine = np.linspace(290, 350, 60001)
+    dense = np.array([Storm.observed(x, 450) for x in fine]) / 1e-12
+    h = 450 - fall * np.interp(t, fine, np.r_[0, np.cumsum((dense[1:] + dense[:-1]) / 2 * np.diff(fine))])
+    assert decay.fit_drag(t, h, None, SUN, Storm) == pytest.approx(0.02, rel=0.005)
+
+
+def test_an_msis_forecast_uses_each_case_and_has_converged(msis, monkeypatch):
+    days = decay.forecast(420, 360, 0.02, SUN, msis)
+    for name, drag, case in (("early", 2.5, "high"), ("mid", 1, "mid"), ("late", 1 / 2.3, "low")):
+        t, _ = decay.sink(420, 360, SUN.end - 360, 0.02 * drag, None, lambda t, h: msis.forecast(t, h, case))
+        assert days[name] == pytest.approx(t[-1] - 360, abs=0.01)
+    monkeypatch.setattr(decay, "MAX_STEP_DAYS", decay.MAX_STEP_DAYS / 2)
+    assert decay.forecast(420, 360, 0.02, SUN, msis)["mid"] == pytest.approx(days["mid"], abs=1)
 
 
 # --- Sun activity ---
@@ -252,6 +301,17 @@ def test_a_failed_download_keeps_the_old_file(tmp_path, bad):
     session = Session()                                     # only the failed file is asked for again
     assert sun_module.fetch(tmp_path, session, later + timedelta(hours=6)) == []
     assert session.asked == ["SW-Last5Years.csv"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda text: text.replace("AP_AVG", "AP_MEAN"),                     # a column renamed
+    lambda text: "\n".join([text.splitlines()[0]] + [                   # or emptied
+        ",".join([*row.split(",")[:3], "", "", row.split(",")[-1]]) for row in text.splitlines()[1:]])])
+def test_a_file_without_what_msis_needs_is_refused(tmp_path, change):
+    sun_module.fetch(tmp_path, Session(), NOW)
+    session = Session(SW_Last5Years=Reply(change(FILES["SW-Last5Years.csv"])))
+    assert len(sun_module.fetch(tmp_path, session, NOW + timedelta(days=2))) == 1
+    assert (tmp_path / "sun" / "SW-Last5Years.csv").read_text() == FILES["SW-Last5Years.csv"]
 
 
 @pytest.mark.parametrize("bad", ["{}", "[]", "[1]", '[{"time-tag": "2026-06"}]', "<html>"])

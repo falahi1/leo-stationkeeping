@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install numpy scipy matplotlib sgp4 requests -c .github/constraints.txt
+      - run: pip install numpy scipy matplotlib sgp4 requests pymsis -c .github/constraints.txt
 
       - name: Check out the data branch
         run: |

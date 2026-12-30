@@ -18,11 +18,15 @@ forecasts.json    height_km at day t, drop_km_month (tracked), and then either
                   short_since says what the tracking starts after: "lift", "gap" or, for a
                   new satellite, "start".
 sun.json          F10.7, measured and forecast, and the density table (see _sun_json)
-check.json        the model against tracking, two ways (see _along_track and _look_ahead)
+air.json          the air's density under the measured Sun and the middle forecast (see _air_json)
+check.json        the model against tracking, two ways (see _along_track and _look_ahead).  compare
+                  has the summaries of the second for two other air densities: the older model
+                  (Vallado's table scaled with F10.7), and MSIS with the trailing 81-day mean
 far.json          where James Webb and the Moon are (see far.py)
 """
 
 import argparse
+import gzip
 import json
 import math
 import os
@@ -36,7 +40,7 @@ import numpy as np
 from scipy.stats import theilslopes
 
 import propagator
-from orbitkeeper import decay, far, lifts, seed, store, sun
+from orbitkeeper import air, decay, far, lifts, seed, store, sun
 from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M, height_km
 
 MAX_AGE = timedelta(days=14)    # an older latest orbit: down, or lost.  Also the most a date may lead
@@ -61,6 +65,8 @@ NEW_DAYS = 250          # a history must begin this soon after launch, or after 
                         # Of the 253, the slowest was first tracked 220 days after launch
 THIN_KM = 0.05, 0.1, 0.2, 0.4, 0.8      # height error allowed by thinning: the first that fits
 MAX_HEIGHTS_BYTES = 19_500              # the limit is 20 kB
+MAX_AIR_BYTES = 150_000                 # gzipped, as the page is sent
+LN_STEP, OFFSET_LN_STEP = 0.002, 0.003  # ln(density) in air.json is rounded to these: 0.25% at most in all
 MONTH_DAYS = 30.44                      # as in the sketch
 MIN_CHECK_DAYS = 150                    # as in the sketch's along-track test
 AHEAD_DAYS = 90, 180, 365
@@ -92,6 +98,12 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     except (OSError, *sun.UNREADABLE) as error:
         raise BuildError(f"no usable Sun data ({type(error).__name__}: {error})") from error
 
+    try:
+        table = air.table(f107, workers=workers)
+        trailing = air.table(f107, "trailing", workers=workers)
+    except ValueError as error:
+        raise BuildError(f"no air density ({error})") from error
+
     latest = json.loads((data / "latest.json").read_text(encoding="utf-8"))
     orbits = _current_orbits(latest["orbits"], now)
     if not orbits:
@@ -99,8 +111,13 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     satellites = [s for s in seed.read_satellites() if s["id"] in orbits or s["id"] == WEBB]
     catalogue = {r["NORAD_CAT_ID"]: r
                  for r in json.loads((data / "catalogue.json").read_text(encoding="utf-8"))}
-    studies = _studies(data, satellites, catalogue, f107, now, workers)
-    down = _come_down(orbits, studies, f107)
+    density = {}
+    for i, r in orbits.items():
+        if store.history_path(data, i).exists():
+            inclination = float(r["INCLINATION"])
+            density[i] = table.at(inclination), trailing.at(inclination)._replace(future={})
+    studies = _studies(data, satellites, catalogue, f107, density, now, workers)
+    down = _come_down(orbits, studies, f107, table)
     for i in sorted(down):
         print(f"{i} has come down by now, going by its last orbit, so it is left out", file=sys.stderr)
     satellites = [s for s in satellites if s["id"] not in down]
@@ -119,10 +136,13 @@ def build(data, out, now=None, session=None, workers=None) -> str:
     files = {"satellites": _satellites_json(satellites, catalogue, orbits, studies, now),
              "forecasts": forecasts,
              "sun": _sun_json(f107),
-             "check": _check_json(satellites, studies),
+             "check": _check_json(satellites, studies, catalogue),
              "far": far.load(data)}
     for name, content in files.items():
         store.write_text(new / f"{name}.json", _dumps(content))
+    air_text = _dumps(_air_json(table))
+    _report_air(air_text)
+    store.write_text(new / "air.json", air_text)
     _swap(new, out)
 
     reasons = [f.get("reason", "forecast") for f in forecasts.values()]
@@ -176,7 +196,7 @@ def _current_orbits(records, now) -> dict[str, dict]:
     return {i: r for i, (_, r) in newest.items() if i not in down}
 
 
-def _come_down(orbits, studies, f107) -> set[str]:
+def _come_down(orbits, studies, f107, table=None) -> set[str]:
     """The satellites that must have come down since their newest orbit.
 
     Orbits stop when a satellite comes down, but also when Space-Track has an outage.  So the
@@ -195,7 +215,9 @@ def _come_down(orbits, studies, f107) -> set[str]:
     for i, (t, h) in low.items():
         if t < usual_t:
             B = studies.get(i, {}).get("forecast", {}).get("B", LEAST_B)
-            _, path = decay.sink(h, t, usual_t - t, B * slower, lambda t: f107.forecast(t, case))
+            density = table and table.at(float(orbits[i]["INCLINATION"]))
+            _, path = decay.sink(h, t, usual_t - t, B * slower, lambda t: f107.forecast(t, case),
+                                 density and (lambda t, h_km: density.forecast(t, h_km, case)))
             if path[-1] < decay.STOP_KM + 1:        # it stops there, give or take rounding
                 down.add(i)
     return down
@@ -253,20 +275,65 @@ def _sun_json(f107):
                         "table": propagator._ATM.tolist(), "sun_scaling": SUN_SCALING}}
 
 
-def _check_json(satellites, studies):
+def _air_json(table):
+    """NRLMSISE-00's mean density round an orbit, for site/js/air.js.  See air.py.
+
+    observed_t and forecast_t are the days, heights is [first, step, count] in km.  rows has whole
+    numbers, by inclination, then day, then height.  The last inclination has ln(density in kg/m3) in
+    units of step, the others how much theirs differs from it in units of offset_step.  Then, to make
+    it smaller, each day is less the day before and each height less the one below.
+    forecast_t starts on the last measured day.
+    """
+    ahead = table.future_t >= table.past_t[-1]
+    grid = np.concatenate([table.past, table.future["mid"][:, ahead]], axis=1)
+    whole = np.round(np.concatenate([(grid[:-1] - grid[-1]) / OFFSET_LN_STEP, grid[-1:] / LN_STEP])).astype(int)
+    rows = np.diff(np.diff(whole, axis=1, prepend=0), axis=2, prepend=0)
+    first, step_km = air.HEIGHTS_KM[0], air.HEIGHTS_KM[1] - air.HEIGHTS_KM[0]
+    return {"inclinations": list(air.INCLINATIONS), "heights": [first, step_km, air.HEIGHTS_KM.size],
+            "observed_t": table.past_t.tolist(), "forecast_t": table.future_t[ahead].tolist(),
+            "step": LN_STEP, "offset_step": OFFSET_LN_STEP, "rows": rows.ravel().tolist()}
+
+
+def _report_air(text):
+    size = len(gzip.compress(text.encode()))
+    if size > MAX_AIR_BYTES:
+        print(f"air.json is too big, {size} bytes gzipped", file=sys.stderr)
+
+
+def _check_json(satellites, studies, catalogue):
     """satellites: real_km and model_km, the real and the modelled drop.  summary: the same
     for "all" and for "doves", which change their drag on purpose, as numbers of satellites
-    and the middle, 10% and 90% values of model over real."""
+    and the middle, 10% and 90% values of model over real.  Satellites launched together are
+    much alike, so "all" also has the number of launches, each judged by its middle satellite."""
     doves = {s["id"] for s in satellites if s["family"] == "Dove"}
+    launches = {i: r["OBJECT_ID"][:8] for i, r in catalogue.items() if r.get("OBJECT_ID")}
+
+    def everyone(drops):
+        return {**_summary(list(drops.values())), **_by_launch(drops, launches)}
 
     def test(drops):
         drops = {i: d for i, d in drops.items() if d}
-        return {"summary": {"all": _summary(list(drops.values())),
+        return {"summary": {"all": everyone(drops),
                             "doves": _summary([d for i, d in drops.items() if i in doves])},
                 "satellites": drops}
     return {"along_track": test({i: r["along_track"] for i, r in studies.items()}),
             "look_ahead": {str(days): test({i: r["look_ahead"].get(days) for i, r in studies.items()})
-                           for days in AHEAD_DAYS}}
+                           for days in AHEAD_DAYS},
+            "compare": {name: {str(days): everyone({i: r["compare"][name][days] for i, r in studies.items()
+                                                    if days in r["compare"][name]})
+                               for days in AHEAD_DAYS}
+                        for name in ("older model", "trailing mean")}}
+
+
+def _by_launch(drops, launches):
+    """How many launches, and how many whose middle satellite came within 25%."""
+    ratios = {}
+    for i, d in drops.items():
+        ratios.setdefault(launches.get(i, i), []).append(d["model_km"] / d["real_km"])
+    if not ratios:
+        return {}
+    middle = np.array([np.median(r) for r in ratios.values()])
+    return {"launches": len(ratios), "launches_within_25_percent": int((abs(middle - 1) <= CLOSE).sum())}
 
 
 def _summary(drops):
@@ -280,14 +347,14 @@ def _summary(drops):
 
 # --- the tracking, satellite by satellite ---
 
-def _studies(data, satellites, catalogue, f107, now, workers) -> dict[str, dict]:
+def _studies(data, satellites, catalogue, f107, density, now, workers) -> dict[str, dict]:
     """What the tracking says of each satellite that has any.  Reports those it can't use."""
     jobs, failed = [], {}
     for s in satellites:
         i = s["id"]
         due = _history_due(_day_in(catalogue.get(i, {}), "LAUNCH"))
         if store.history_path(data, i).exists():
-            jobs.append((data, i, f107, due))
+            jobs.append((data, i, f107, due, *density[i]))
         elif s["history"] == "1" and now.replace(tzinfo=None) > due:
             failed[i] = "no history file"
     with Pool(workers) as pool:
@@ -320,8 +387,13 @@ def _history_due(launched) -> datetime:
 
 
 def _study(job) -> dict | str | None:
-    """What the tracking of one satellite says, what went wrong, or None if there is none to go on."""
-    data, sat_id, f107, due = job
+    """What the tracking of one satellite says, what went wrong, or None if there is none to go on.
+
+    The job can end with two densities: the one to use, and the one with the trailing mean to
+    compare it with.  Without them the older model is used, and nothing is compared.
+    """
+    data, sat_id, f107, due, *given = job
+    density, trailing = given or (None, None)
     try:
         epochs = store.epochs(data, sat_id)
         if not epochs:
@@ -343,12 +415,14 @@ def _study(job) -> dict | str | None:
                                            for i, first, last in NOT_LIFTS)]
     heights, thinned_km = _heights_json(t, h, found, counted)
     try:
-        forecast = _forecast(t, h, found[-1].t if found else None, f107)
+        forecast = _forecast(t, h, found[-1].t if found else None, f107, density)
         B = forecast.get("B")
         return {"lifts": counted, "heights": heights, "thinned_km": thinned_km,
                 "forecast": forecast,
-                "along_track": _along_track(t, h, found, B, f107) if B else None,
-                "look_ahead": _look_ahead(all_t, all_h, found, f107)}
+                "along_track": _along_track(t, h, found, B, f107, density) if B else None,
+                "look_ahead": _look_ahead(all_t, all_h, found, f107, density),
+                "compare": {"older model": _look_ahead(all_t, all_h, found, f107),
+                            "trailing mean": _look_ahead(all_t, all_h, found, f107, trailing)} if given else {}}
     except RuntimeError as error:                           # the solver gave up
         return f"{type(error).__name__}: {error}"
 
@@ -414,7 +488,7 @@ def _agreeing(t, h) -> list[int]:
     return good
 
 
-def _forecast(t, h, last_lift, f107):
+def _forecast(t, h, last_lift, f107, density=None):
     """This satellite's entry in forecasts.json."""
     starts = {"start": t[0]}
     gaps = t[1:][np.diff(t) >= decay.GAP_DAYS]
@@ -433,10 +507,10 @@ def _forecast(t, h, last_lift, f107):
         drop_km_month = round((np.interp(start, t, h) - h[-1]) / (t[-1] - start) * MONTH_DAYS, 3)
     entry = {"t": round(t[-1], 2), "height_km": round(h[-1], 2), "drop_km_month": drop_km_month}
 
-    B = decay.fit_drag(t, h, last_lift, f107)
+    B = decay.fit_drag(t, h, last_lift, f107, density)
     if isinstance(B, str):
         return {**entry, "reason": B, **({"short_since": since} if B == "short" else {})}
-    dates = decay.forecast(h[-1], t[-1], B, f107)
+    dates = decay.forecast(h[-1], t[-1], B, f107, density)
     return {**entry, "B": float(f"{B:.5g}"),
             **{k: None if d is None else round(t[-1] + d, 1) for k, d in dates.items()}}
 
@@ -477,7 +551,7 @@ def _thin(t, h, must, error_km) -> list[int]:
     return sorted(keep)
 
 
-def _along_track(t, h, found, B, f107) -> dict | None:
+def _along_track(t, h, found, B, f107, density=None) -> dict | None:
     """The drag of the last 60 days, tried on everything before them.
 
     Adds up the modelled fall at the tracked heights, so an error can't grow.  The real
@@ -491,7 +565,8 @@ def _along_track(t, h, found, B, f107) -> dict | None:
     model_km = 0.0
     for day, height_km in zip(middles, np.interp(middles, t, h)):
         a_m = height_km * 1000 + R_EARTH_M
-        rho = propagator.atm_density(a_m - propagator.RE_MEAN, float(f107.observed(day)))
+        rho = (density.observed(day, height_km) if density else
+               propagator.atm_density(a_m - propagator.RE_MEAN, float(f107.observed(day))))
         model_km += B * rho * math.sqrt(MU_M3_S2 * a_m) * 86.4 * (edges[1] - edges[0])  # 86400 s, km
     lifted = sum(lift.h2 - lift.h1 for lift in found if lift.t <= end)
     real_km = h[0] - np.interp(end, t, h) + lifted
@@ -499,7 +574,7 @@ def _along_track(t, h, found, B, f107) -> dict | None:
             "real_km": round(real_km, 3), "model_km": round(model_km, 3)}
 
 
-def _look_ahead(t, h, found, f107) -> dict[int, dict]:
+def _look_ahead(t, h, found, f107, density=None) -> dict[int, dict]:
     """What the model would have said 90, 180 and 365 days ago, under the Sun that followed.
 
     Uses only what would have been shown then.  Skips a satellite lifted after that.  If the
@@ -514,10 +589,11 @@ def _look_ahead(t, h, found, f107) -> dict[int, dict]:
         past_t, past_h, known = _shown(t[past], h[past])
         if any(lift.t > past_t[-1] for lift in found):
             continue
-        B = decay.fit_drag(past_t, past_h, known[-1].t if known else None, f107)
+        B = decay.fit_drag(past_t, past_h, known[-1].t if known else None, f107, density)
         if isinstance(B, str):
             continue
-        _, path = decay.sink(past_h[-1], past_t[-1], last_t - past_t[-1], B, f107.observed)
+        _, path = decay.sink(past_h[-1], past_t[-1], last_t - past_t[-1], B, f107.observed,
+                             density and density.observed)
         results[days] = {"from": round(past_t[-1], 2), "to": round(last_t, 2),
                          "real_km": round(past_h[-1] - last_h, 3),
                          "model_km": round(past_h[-1] - path[-1], 3)}

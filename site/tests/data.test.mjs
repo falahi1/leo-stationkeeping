@@ -74,3 +74,14 @@ test("the Sun's activity and the checks are loaded once, and are null if they ca
   }
   assert.equal(await site({ 'data/sun.json': { ...sun, observed: { t: [0, 1], f107: [100, null] } } }).data.sun(), null);
 });
+
+test('the density of the air is null unless the whole table is there', async () => {
+  const air = { inclinations: [28, 97.5], heights: [140, 20, 4], observed_t: [0.5, 1.5], forecast_t: [1.5, 11.5], step: 0.002, offset_step: 0.004, rows: Array(32).fill(-1) };
+  const { data, asked } = site({ 'data/air.json': air });
+  assert.deepEqual([await data.air(), await data.air()], [air, air]);
+  assert.equal(asked.length, 1);
+  for (const bad of [undefined, new TypeError('offline'), 'cut off {', {}, null, { ...air, rows: air.rows.slice(1) },
+    { ...air, rows: [null, ...air.rows.slice(1)] }, { ...air, step: null }, { ...air, offset_step: undefined }, { ...air, observed_t: [] }]) {
+    assert.equal(await site({ 'data/air.json': bad }).data.air(), null);
+  }
+});

@@ -43,14 +43,15 @@ export function createSimulator({ found, satellites, byId, data }) {
       say(sat ? 'Loading its height history.' : 'Loading.');
       result.fade();
     }, SLOW_MS);
-    const [foundSun, history] = await Promise.all([data.sun(), sat && data.heights(id)]);
+    const [foundSun, air, history] = await Promise.all([data.sun(), data.air(), sat && data.heights(id)]);
     if (mine !== request) return;
     setLoading(false);
     say('');
-    setText($('sim-wait'), foundSun ? '' : "The Sun's activity couldn't be loaded, so the simulator can't run. Please try again later.");
-    $('sim-form').hidden = !foundSun;
-    if (!foundSun) return;
-    sun = foundSun;
+    const lost = foundSun ? 'The density of the air' : "The Sun's activity";
+    setText($('sim-wait'), foundSun && air ? '' : `${lost} couldn't be loaded, so the simulator can't run. Please try again later.`);
+    $('sim-form').hidden = !foundSun || !air;
+    if (!foundSun || !air) return;
+    sun = { ...foundSun, air };
     setText($('sim-sun'), sunNote(sun, msToDay(Date.parse(found.built))));
     if (sat && !history) {
       withoutHistory(sat);

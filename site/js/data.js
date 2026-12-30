@@ -3,8 +3,8 @@
 /**
  * load() gives {built, satellites, forecasts, far, missing}.  It fails without satellites.json.
  * The others can be left out: missing then names them.
- * heights(id) gives {t, h, lifts}, sun() gives sun.json and check() check.json, or null if there is no
- * usable file.  Each file is loaded once.
+ * heights(id) gives {t, h, lifts}, sun() gives sun.json, air() air.json and check() check.json, or
+ * null if there is no usable file.  Each file is loaded once.
  */
 export function createData(get = fetch) {
   const read = async path => {
@@ -34,6 +34,7 @@ export function createData(get = fetch) {
 
     heights: id => once(`heights/${id}.json`, usableHeights),
     sun: () => once('sun.json', usableSun),
+    air: () => once('air.json', usableAir),
     check: () => once('check.json', file => Boolean(file.along_track && file.look_ahead)),
   };
 }
@@ -43,5 +44,8 @@ const isCurve = (t, values) => [t, values].every(list => Array.isArray(list) && 
 const usableHeights = ({ t, h, lifts }) => isCurve(t, h) && Array.isArray(lifts);
 const usableSun = ({ observed, forecast, density }) => isCurve(observed.t, observed.f107) && isCurve(forecast.t, forecast.mid)
   && Number.isFinite(forecast.end) && density.table.length > 0 && density.sun_scaling.length > 0;
+const usableAir = ({ inclinations, heights: [, , count], observed_t, forecast_t, step, offset_step, rows }) =>
+  observed_t.length > 0 && forecast_t.length > 1 && [...observed_t, ...forecast_t, step, offset_step].every(Number.isFinite)
+  && rows.length === inclinations.length * (observed_t.length + forecast_t.length) * count && rows.every(Number.isInteger);
 
 export const data = createData((...asked) => fetch(...asked));

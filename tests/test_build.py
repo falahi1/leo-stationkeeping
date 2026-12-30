@@ -15,7 +15,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from orbitkeeper import build, decay, far, seed, store, sun
+from orbitkeeper import air, build, decay, far, seed, store, sun
 from orbitkeeper.lifts import Lift, find_lifts
 from orbitkeeper.orbit import MU_M3_S2, R_EARTH_M
 from propagator import atm_density
@@ -133,7 +133,7 @@ def site(tmp_path_factory):
 
 def test_every_file_is_plain_json_and_small(site):
     names = {p.name for p in site.iterdir()}
-    assert names == {"satellites.json", "forecasts.json", "sun.json", "check.json", "far.json", "heights"}
+    assert names == {"satellites.json", "forecasts.json", "sun.json", "air.json", "check.json", "far.json", "heights"}
     assert sum(p.stat().st_size for p in site.glob("*.json")) < 1_000_000
     for path in site.rglob("*.json"):
         read(path)                                          # no NaN or infinity
@@ -172,8 +172,9 @@ def test_nusat26(site):
     assert heights["lifts"][0] == pytest.approx(find_lifts(t, h)[0], abs=0.006)
 
     f = read(site / "forecasts.json")[NUSAT26]
-    B = decay.fit_drag(t, h, find_lifts(t, h)[-1].t, SUN)
-    days = decay.forecast(h[-1], t[-1], B, SUN)
+    density = air.table(SUN).at(float(orbit(NUSAT26)["INCLINATION"]))
+    B = decay.fit_drag(t, h, find_lifts(t, h)[-1].t, SUN, density)
+    days = decay.forecast(h[-1], t[-1], B, SUN, density)
     assert f["B"] == pytest.approx(B, rel=1e-3) and f["t"] == pytest.approx(t[-1], abs=0.006)
     assert [f[k] - f["t"] for k in days] == pytest.approx(list(days.values()), abs=0.2)
     assert f["drop_km_month"] == pytest.approx(3.5, abs=0.5)
@@ -537,6 +538,27 @@ def test_a_leftover_folder_in_use_gives_a_message(tmp_path, monkeypatch):
     assert [p.name for p in out.iterdir()] == ["old.json"]
 
 
+def test_a_failing_density_model_keeps_the_old_output(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise ValueError("MSIS gave a density that is not a number")
+    monkeypatch.setattr(air, "table", fail)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "old.json").write_text("{}")
+    with pytest.raises(build.BuildError, match="MSIS"):
+        build.build(small_data(tmp_path / "data"), out, NOW, Session())
+    assert [p.name for p in out.iterdir()] == ["old.json"]
+
+
+def test_every_satellite_is_fitted_at_its_own_inclination(site):
+    table = air.table(SUN)
+    for i, inclination in (("25544", 51.6), (NUSAT26, 97.3)):
+        assert float(orbit(i)["INCLINATION"]) == pytest.approx(inclination, abs=0.1)
+        t, h, found = build._shown(*store.load(FIXTURES, i))
+        B = decay.fit_drag(t, h, found[-1].t, SUN, table.at(float(orbit(i)["INCLINATION"])))
+        assert read(site / "forecasts.json")[i]["B"] == pytest.approx(B, rel=1e-3)
+
+
 def test_no_sun_data_stops_with_a_message(tmp_path, monkeypatch, capsys):
     data = small_data(tmp_path / "data")
     shutil.rmtree(data / "sun")
@@ -574,6 +596,35 @@ def test_sun_json_gives_the_same_sun_as_python(site):
             value = max(s["floor"], np.interp(t, s["forecast"]["t"], s["forecast"][case]))
             assert value == pytest.approx(SUN.forecast(t, case), abs=1e-3)
     assert s["forecast"]["end"] == SUN.end
+
+
+# --- air.json ---
+
+def test_air_json_gives_the_same_density_as_python(site):
+    a, table = read(site / "air.json"), air.table(SUN)
+    first, step_km, count = a["heights"]
+    assert (first + step_km * np.arange(count) == air.HEIGHTS_KM).all()
+    assert a["inclinations"] == list(air.INCLINATIONS)
+    assert a["observed_t"] == table.past_t.tolist()
+    assert a["forecast_t"][0] == a["observed_t"][-1] and a["forecast_t"][-1] >= SUN.end
+
+    # What the page will do: add up along the heights, then the days, then add the last inclination.
+    days = len(a["observed_t"]) + len(a["forecast_t"])
+    grid = np.array(a["rows"]).reshape(len(a["inclinations"]), days, count).cumsum(axis=2).cumsum(axis=1)
+    ln = grid[-1] * a["step"] + np.concatenate([grid[:-1] * a["offset_step"], 0 * grid[-1:]])
+    past, future = np.split(ln, [len(a["observed_t"])], axis=1)
+    # Half a step each: 0.1% of the density at 97.5 degrees, and 0.25% at the others.
+    for ours, exact in ((past, table.past), (future, table.future["mid"][:, -future.shape[1]:])):
+        assert ours[-1] == pytest.approx(exact[-1], abs=0.00101)
+        assert ours == pytest.approx(exact, abs=0.00251)
+
+
+def test_an_air_json_over_the_limit_is_reported(capsys, monkeypatch):
+    build._report_air("x" * 1000)
+    assert capsys.readouterr().err == ""
+    monkeypatch.setattr(build, "MAX_AIR_BYTES", 10)
+    build._report_air("x" * 1000)
+    assert "air.json" in capsys.readouterr().err
 
 
 # --- strays, heights and reasons ---
@@ -785,6 +836,17 @@ def test_look_ahead_uses_only_earlier_tracking(monkeypatch):
     assert changed["real_km"] == pytest.approx(result[90]["real_km"] + 1, abs=0.02)
 
 
+def test_look_ahead_does_not_step_over_a_storm(monkeypatch):
+    class Storm:                # steady air, but thirty times as dense for a day
+        observed = staticmethod(lambda t, h_km: 1e-12 * (1 + 29 * max(0, 1 - abs(t - 211.7))))
+    t = np.arange(0, 270, 0.3)
+    with monkeypatch.context() as finer:
+        finer.setattr(decay, "STORM_STEP_DAYS", 0.01)
+        h = np.interp(t, *decay.sink(450, 0, 270, 0.02, None, Storm.observed))
+    for r in build._look_ahead(t, h, [], SUN, Storm).values():
+        assert r["model_km"] == pytest.approx(r["real_km"], rel=0.005)
+
+
 def test_look_ahead_skips_a_satellite_lifted_since():
     t, h = tracked(days=350, t0=0.0)
     h[t > t[-1] - 130] += 2
@@ -796,6 +858,32 @@ def test_summary():
     assert build._summary(pairs) == {"n": 4, "within_25_percent": 3, "median_ratio": 1.1,
                                      "low_ratio": 0.825, "high_ratio": 1.27}
     assert build._summary([]) == {"n": 0}
+
+
+def test_launches_vote_once():
+    def drops(**ratios):
+        return {i: {"real_km": 10, "model_km": 10 * r} for i, r in ratios.items()}
+    launches = {"a": "2024-149", "b": "2024-149", "c": "2024-149", "d": "2025-009"}
+    votes = build._by_launch(drops(a=1.0, b=1.1, c=3.0, d=1.6), launches)
+    assert votes == {"launches": 2, "launches_within_25_percent": 1}    # medians 1.1 and 1.6
+    assert build._by_launch(drops(a=1.0, x=1.0), launches)["launches"] == 2     # x is not listed
+    assert build._by_launch({}, launches) == {}
+
+
+def test_check_json_compares_the_densities_on_the_same_satellites(site):
+    check = read(site / "check.json")
+    assert set(check["compare"]) == {"older model", "trailing mean"}
+    for days in map(str, build.AHEAD_DAYS):
+        new = check["look_ahead"][days]["summary"]["all"]
+        for other in check["compare"].values():
+            assert other[days]["n"] == new["n"] and other[days]["launches"] == new["launches"]
+            assert other[days] != new
+    t, h = store.load(FIXTURES, NUSAT26)
+    old = build._look_ahead(t, h, find_lifts(t, h), SUN)
+    trailing = air.table(SUN, "trailing").at(float(orbit(NUSAT26)["INCLINATION"]))
+    result = build._study((FIXTURES, NUSAT26, SUN, DUE, air.table(SUN).at(97.5), trailing))
+    assert result["compare"] == {"older model": old, "trailing mean": build._look_ahead(
+        t, h, find_lifts(t, h), SUN, trailing)}
 
 
 # --- far.json ---
