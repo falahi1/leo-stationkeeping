@@ -67,11 +67,11 @@ test('fuel stays under the mass whatever is typed', () => {
 
 test('real lifts: how far out my model is', () => {
   const result = simulate(past, sun), { headline, say } = simStory(result);
-  assert.equal(headline, 'My model is typically 1.3 km out');
-  assert.match(say, /Since the last lift it has run 18 months on its own, and it says 420 km\. Tracking says 418 km\.$/);
-  assert.deepEqual(row(result, 'Biggest miss'), ['', '4.2 km']);
+  assert.equal(headline, 'My model is typically 1.5 km out');
+  assert.match(say, /Since the last lift it has run 18 months on its own, and it says 412 km\. Tracking says 418 km\.$/);
+  assert.deepEqual(row(result, 'Biggest miss'), ['', '2.8 km']);
   assert.deepEqual(row(result, 'Push for 10 lifts'), ['', '36 m/s']);
-  assert.deepEqual(row(result, 'Height on 26 Dec 2026'), ['418 km', '420 km']);
+  assert.deepEqual(row(result, 'Height on 26 Dec 2026'), ['418 km', '412 km']);
   assert.match(clean(result), /A full tank in June 2024, and a hydrazine engine\./);
 });
 
@@ -90,18 +90,18 @@ test('real lifts, when the model comes down though the real one is still up', ()
 
 test('my rules beside the real record', () => {
   const result = simulate({ ...past, burns: 'mine', lowestKm: 470, raiseKm: 6.7 }, sun);
-  assert.match(clean(result), /last lifted in June 2025\. Up to then it was lifted 10 times, and your rules made it 9\./);
+  assert.match(clean(result), /last lifted in June 2025\. Up to then it was lifted 10 times, and your rules made it 10\./);
   assert.deepEqual(row(result, 'Lifts')[0], '10');
   const none = simulate({ ...past, burns: 'mine', lowestKm: 300 }, sun);
-  assert.match(clean(none), /^It comes down in Oct 2025 \| The fuel was enough for 41 lifts\. After September 2025 it can't be lifted again/);
+  assert.match(clean(none), /^It comes down in Sept 2025 \| The fuel was enough for 41 lifts\. After September 2025 it can't be lifted again/);
   const dry = simulate({ ...past, burns: 'mine', lowestKm: 470, values: { ...past.values, fuelKg: 0 } }, sun);
-  assert.match(clean(dry), /^It comes down in May 2025 \| After July 2024 it can't be lifted, so it sinks\./);
+  assert.match(clean(dry), /^It comes down in Apr 2025 \| After July 2024 it can't be lifted, so it sinks\./);
 });
 
 test('from today: until the fuel is gone, and beside doing nothing', () => {
   const result = simulate(now, sun), { headline, say } = simStory(result);
   assert.equal(headline, 'Fuel gone in 2033, down in 2034');
-  assert.match(say, /^Keeping NUSAT-26 above 418 km takes \d+ lifts\. The fuel lasts 6½? years, then it sinks for \d+ months\.$/);
+  assert.match(say, /^Keeping NUSAT-26 above 418 km takes \d+ lifts\. The fuel lasts 7 years, then it sinks for \d+ months\.$/);
   assert.deepEqual(row(result, 'Comes down'), ['Dec 2027', '2034']);
   assert.match(clean(result), /The fuel left if its tank was full in June 2024, and a hydrazine engine\./);
 });
@@ -200,7 +200,7 @@ test('too little fuel to get up to the chosen height is said, and nothing is kep
 test('fuel is called gone only when next to none is left', () => {
   const spent = simulate(now, sun);
   assert.ok(spent.run.fuel.at(-1) < 0.02 * now.values.fuelKg);
-  assert.match(clean(spent), /^Fuel gone in 2033, down in 2034 .* The fuel lasts 6½ years/);
+  assert.match(clean(spent), /^Fuel gone in 2033, down in 2034 .* The fuel lasts 7 years/);
 
   const left = simulate({ ...now, beyondKm: 200 }, sun);
   assert.ok(left.run.fuel.at(-1) > 0.02 * now.values.fuelKg);

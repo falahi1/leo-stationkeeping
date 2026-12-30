@@ -135,7 +135,7 @@ def test_nusat26_forecast():
     _, t0, days = drag_and_forecast("52184")
     down = {k: store.ORIGIN + timedelta(days=t0 + d) for k, d in days.items()}
     assert {k: (d.year, d.month) for k, d in down.items()} == {
-        "early": (2027, 4), "mid": (2027, 12), "late": (2029, 7)}
+        "early": (2027, 4), "mid": (2027, 12), "late": (2030, 1)}
 
 
 def test_halving_the_largest_step_hardly_moves_nusat26(monkeypatch):
@@ -161,7 +161,7 @@ def test_just_over_45_days_gets_the_wide_range():
     h_km, t0, B = 321, 360, 0.02
     days = decay.forecast(h_km, t0, B, SUN)
     assert 45 < days["mid"] < 47
-    for name, drag, case in (("early", 3, "high"), ("late", 0.5, "low")):
+    for name, drag, case in (("early", 2.5, "high"), ("late", 1 / 2.3, "low")):
         t, _ = decay.sink(h_km, t0, 1000, B * drag, lambda t: SUN.forecast(t, case))
         assert days[name] == pytest.approx(t[-1] - t0, abs=0.01)
 

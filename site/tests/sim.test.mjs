@@ -109,10 +109,10 @@ test('half the step gives the same answer', () => {
 
 test('NUSAT-26, real burns', () => {
   const misses = realRun.misses.map(m => Math.abs(m.missKm));
-  near(median(misses), 1.3, 0.2);
-  near(Math.max(...misses), 4.3, 0.2);
+  near(median(misses), 1.5, 0.2);
+  near(Math.max(...misses), 2.8, 0.2);
   near(push(realRun), 36.3, 0.2);
-  assert.equal(Math.round(realRun.h.at(-1)), 420);
+  assert.equal(Math.round(realRun.h.at(-1)), 412);
   assert.equal(Math.round(n26.last[1]), 418);
   assert.equal(realRun.outcome, 'up');
 });
@@ -125,13 +125,13 @@ test('the drops before each real lift, tracked and modelled', () => {
   });
 });
 
-test('NUSAT-26, my rules: 9 lifts by June 2025', () => {
+test('NUSAT-26, my rules: 10 lifts by June 2025', () => {
   const lowestKm = Math.round(median(n26.lifts.map(l => l[1])));
   const raiseKm = +median(n26.lifts.map(l => l[2] - l[1])).toFixed(1);
   assert.deepEqual([lowestKm, raiseKm], [470, 6.7]);
   const run = runSim({ ...past(n26), lowestKm, raiseKm }, sun), last = n26.lifts.at(-1)[0];
   assert.equal(month(last), '2025-06');
-  assert.equal(run.lifts.filter(l => l[0] <= last + 0.5).length, 9);
+  assert.equal(run.lifts.filter(l => l[0] <= last + 0.5).length, 10);
   for (const [, h1, h2] of run.lifts) near(h1, 470, 1e-9), near(h2, 476.7, 1e-9);
 });
 

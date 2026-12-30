@@ -172,8 +172,9 @@ def test_nusat26(site):
     assert heights["lifts"][0] == pytest.approx(find_lifts(t, h)[0], abs=0.006)
 
     f = read(site / "forecasts.json")[NUSAT26]
-    B = decay.fit_drag(t, h, find_lifts(t, h)[-1].t, SUN)
-    days = decay.forecast(h[-1], t[-1], B, SUN)
+    density = air.table(SUN).at(float(orbit(NUSAT26)["INCLINATION"]))
+    B = decay.fit_drag(t, h, find_lifts(t, h)[-1].t, SUN, density)
+    days = decay.forecast(h[-1], t[-1], B, SUN, density)
     assert f["B"] == pytest.approx(B, rel=1e-3) and f["t"] == pytest.approx(t[-1], abs=0.006)
     assert [f[k] - f["t"] for k in days] == pytest.approx(list(days.values()), abs=0.2)
     assert f["drop_km_month"] == pytest.approx(3.5, abs=0.5)

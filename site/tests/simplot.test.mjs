@@ -35,7 +35,7 @@ test('the past has a dot for each lift, and carrying on has the day it starts', 
   assert.equal(p.dots.length, 10);
   assert.equal(p.now, null);
   assert.equal(p.fuelOut, null);
-  assert.equal(p.label, 'Height over time. Tracked: from 474 km in June 2024 to 418 km in December 2026. My model: from 474 km in June 2024 to 420 km in December 2026.');
+  assert.equal(p.label, 'Height over time. Tracked: from 474 km in June 2024 to 418 km in December 2026. My model: from 474 km in June 2024 to 412 km in December 2026.');
   assert.equal(more.runs.length, 2);
   assert.ok(more.now.day === history.t[1] && more.fuelOut.x > more.now.x && more.dots.length === 0);
 });
