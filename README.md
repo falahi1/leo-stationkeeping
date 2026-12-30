@@ -75,7 +75,17 @@ Each cell has the number whose drop came within 25% of the tracking, and how far
 
 **What got worse.** At 90 and 180 days the older density did slightly better: 183 against 174, and 161 against 153. A forecast a month ahead and some replays are worse too, as shown further down.
 
-**Which 81-day mean?** NRLMSISE-00 takes the Sun's radio output (F10.7) of the day before, and its mean over 81 days. I use the mean centred on the day, because the model was fitted with that one. The trailing mean scored a little better, but I only saw that afterwards, and picking it for that reason would be tuning on the test.
+**Which 81-day mean?** NRLMSISE-00 takes the Sun's radio output (F10.7) of the day before, and its mean over 81 days. I use the mean centred on the day, because the model was fitted with that one. The trailing mean scored a little better, but I only saw that afterwards, and picking it for that reason would be tuning on the test. So I fixed a rule for choosing, and only then downloaded new data to test both on (`scripts/mean_check.py`). **The test could not tell them apart**, so by that rule the centred mean stays. Its error was 0.148 and the trailing mean's 0.146 (the typical size of ln(modelled drop / real drop)). The 90% range of the difference, -0.014 to +0.010, includes zero.
+
+**On satellites never scored before.** The new data is the tracking of 156 Spire LEMUR-2 satellites from 34 launches, before 27 June 2024. I looked back from 34 dates between April 2016 and June 2024, so this covers quiet and active years of the Sun. Each cell has the number of drops within 25% of the tracking (Simulated against Real):
+
+| Start | Drops | Older density | **NRLMSISE-00 (in use)** | NRLMSISE-00, trailing mean |
+|---|---|---|---|---|
+| 90 days before | 1,892 | 1,262 (67%) | **1,671 (88%)** | 1,707 (90%) |
+| 180 days before | 1,740 | 1,096 (63%) | **1,452 (83%)** | 1,494 (86%) |
+| A year before | 1,454 | 768 (53%) | **1,168 (80%)** | 1,199 (82%) |
+
+By launch, a year before, it is 179 of 334 for the older density, 268 for the one in use and 276 with the trailing mean. Here the new density wins at 90 and 180 days too. It does worse when the Sun's activity is falling: over a year it gets 141 of 206 (68%), and typically sinks 16% too far. The same satellites come up on many dates and the year-long windows overlap, so these are far fewer independent tests than the counts suggest.
 
 **Which part fixed it?** I changed one thing at a time and scored each version the same way (`scripts/ablation.py`):
 
@@ -90,7 +100,7 @@ Each cell has the number whose drop came within 25% of the tracking, and how far
 
 I had blamed my own scaling with the Sun. That was mostly wrong: keeping it and changing only how the density varies with height and season gives 90 of 117. With NRLMSISE-00's own response to the Sun, the 81-day mean matters most, and Ap makes almost no difference to the count.
 
-**Limits of these tests**
+**Limits of the first test**, on the 202 satellites
 - The 117 satellites came from only 18 launches. Satellites from one launch fly alike, so the launch counts say more than the satellite counts.
 - They cover one stretch of the Sun's activity, from June 2024 on.
 - They use the Sun's real activity, so they test the density and not the Sun forecast.
@@ -120,7 +130,7 @@ A month ahead it got worse, and a year ahead better. The page's date ranges come
 
 **What wasn't checked**
 - Satellites without enough tracking, and everything in a higher orbit.
-- Any other kind of Sun than that from June 2024 on.
+- The forecast dates and the replays, under any other kind of Sun than that from June 2024 on.
 
 **What the model leaves out:** steering, dodging debris, future solar storms, and fuel used before a run starts. Fuel and engine are mostly assumed. For NUSAT-26 I assume a full 3 kg tank in June 2024 and a hydrazine engine with a specific impulse of 220 s.
 
